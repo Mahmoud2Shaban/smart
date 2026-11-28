@@ -23,7 +23,8 @@ const Dashboard = {
         <button data-view="fax-diff"><i class="fas fa-receipt"></i> فرق الفاكسات</button>
         <button data-view="fax-filter"><i class="fas fa-filter"></i> مصفر الفاكسات</button>
         <button data-view="general-filter"><i class="fas fa-layer-group"></i> المصفر</button>
-        <button data-view="over-stock"><i class="fas fa-boxes-packing"></i> أوفر استوك</button>`}
+        <button data-view="over-stock"><i class="fas fa-boxes-packing"></i> أوفر استوك</button>
+        <button data-view="taiba-match"><i class="fas fa-link"></i> مطابق طيبة كير</button>`}
       </div>
       <div id="branchView"></div>
     `;
@@ -52,7 +53,8 @@ const Dashboard = {
           <div class="feature-card"><i class="fas fa-receipt"></i><h3>فرق الفاكسات</h3><p>حساب الفروق بين ملفي الفاكسات</p></div>
           <div class="feature-card"><i class="fas fa-filter"></i><h3>مصفر الفاكسات</h3><p>حساب المطلوب والمصفر والفاكسات</p></div>
           <div class="feature-card"><i class="fas fa-layer-group"></i><h3>المصفر العام</h3><p>حساب المصفر العام للفرع</p></div>
-          <div class="feature-card"><i class="fas fa-boxes-packing"></i><h3>أوفر استوك</h3><p>تحليل ذكي للأوفر استوك</p></div>`}
+          <div class="feature-card"><i class="fas fa-boxes-packing"></i><h3>أوفر استوك</h3><p>تحليل ذكي للأوفر استوك</p></div>
+          <div class="feature-card"><i class="fas fa-link"></i><h3>مطابق طيبة كير</h3><p>مطابقة وسحب طيبة كير</p></div>`}
         </div>`;
       return;
     }
@@ -64,7 +66,7 @@ if(view === 'items-match'){
       <h3><i class="fas fa-table-cells-large"></i> مطابقة الأصناف</h3>
       <div class="sub-tabs" id="matchModeTabs" style="margin-bottom:15px">
         <button class="active" data-mode="all-stores"><i class="fas fa-warehouse"></i> رفع جميع المخازن</button>
-        <button data-mode="one-store"><i class="fas fa-store"></i> رفع مخزن واحد</button>
+        <button data-mode="one-store"><i class="fas fa-link"></i> ربط المجمع</button>
       </div>
       <div id="matchContent"></div>
     </div>`;
@@ -262,146 +264,245 @@ if(view === 'items-match'){
     render();
   };
 
-  /* ============ وضع 2: رفع مخزن واحد ============ */
-  const renderOneStoreMode = ()=>{
-    content.innerHTML = `
-      <div class="card" style="background:#f8fafc">
-        <h3><i class="fas fa-store"></i> رفع مخزن واحد</h3>
-        <p style="color:var(--muted);margin-bottom:15px">
-          <i class="fas fa-info-circle"></i> ارفع ملفين: ملف الفرع + ملف المطابقة
-        </p>
-        ${this.uploadZone('zoneBranch','الملف 1: الفرع (الكود، الصنف، السعر)', null, 'fa-store')}
-        ${this.uploadZone('zoneMatch','الملف 2: المطابقة (الصنف، السعر، الخصم)', null, 'fa-clipboard-check')}
-        <div class="action-row">
-          <button class="btn-primary" id="btnRunOneStore"><i class="fas fa-play"></i> المطابقة</button>
-          <button class="btn-ghost" id="btnClearOneStore"><i class="fas fa-trash-can"></i> حذف البيانات</button>
-        </div>
-        <div class="toolbar">
-          <input type="text" id="searchOneStore" placeholder="🔍 بحث عن الصنف...">
-          <select id="filterOneStore">
-            <option value="all">الكل</option>
-            <option value="matched">المطابق فقط</option>
-            <option value="unmatched">غير المطابق فقط</option>
-          </select>
-          <button class="btn-primary" id="btnExportOneStore" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
-        </div>
-        <div id="oneStoreResults"></div>
+/* ============ وضع 2: ربط المجمع ============ */
+const renderOneStoreMode = ()=>{
+  content.innerHTML = `
+    <div class="card" style="background:#f8fafc">
+      <h3><i class="fas fa-link"></i> ربط المجمع</h3>
+      <p style="color:var(--muted);margin-bottom:15px">
+        <i class="fas fa-info-circle"></i> ارفع ملف المجمع + ملف الطلبات (اختياري) + 50+ ملف فاكسات
+      </p>
+      ${this.uploadZone('zoneCollector','الملف 1: المجمع (الكود، الصنف، السعر، ك مخزون، ك صافي بيع)', null, 'fa-layer-group')}
+      ${this.uploadZone('zoneOrders','الملف 2: الطلبات (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-up-from-line')}
+      
+      <div class="upload-zone" id="zoneFaxFiles" style="padding:40px">
+        <i class="fas fa-file-invoice" style="font-size:60px;color:var(--primary)"></i>
+        <p style="font-size:16px;font-weight:600;color:var(--primary);margin-top:10px">الملفات 3+: الفاكسات (الصنف، السعر، الخصم) — 50+ ملف</p>
+        <p style="color:var(--muted)">اضغط لاختيار كل ملفات الفاكسات دفعة واحدة (اسم الملف = اسم المخزن)</p>
+        <input type="file" accept=".xlsx,.xls,.csv" multiple>
+        <div class="file-name"></div>
+        <div class="file-info"></div>
+      </div>
+      
+      <div class="action-row">
+        <button class="btn-primary" id="btnRunCombine"><i class="fas fa-link"></i> ربط الملفات</button>
+        <button class="btn-ghost" id="btnClearCombine"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+      </div>
+      <div class="toolbar">
+        <input type="text" id="searchCombine" placeholder="🔍 بحث بالصنف أو الكود...">
+        <select id="sortCombine">
+          <option value="desc">⬇️ المطلوب (تنازلي)</option>
+          <option value="asc">⬆️ المطلوب (تصاعدي)</option>
+          <option value="all">بدون ترتيب</option>
+        </select>
+        <select id="filterRepeatCombine">
+          <option value="all">كل التكرارات</option>
+          <option value="0">غير موجود في الفاكسات</option>
+          <option value="1">مخزن واحد</option>
+          <option value="2">مخزنين</option>
+          <option value="3+">3 مخازن فأكثر</option>
+        </select>
+        <button class="btn-primary" id="btnExportCombine" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+      </div>
+      <div id="combineResults"></div>
+    </div>`;
+
+  this.wireUploadZones(['zoneCollector','zoneOrders']);
+  let faxFiles = [];
+
+  // إعداد رفع الفاكسات المتعدد
+  const zoneFax = document.getElementById('zoneFaxFiles');
+  const inputFax = zoneFax.querySelector('input[type=file]');
+  zoneFax.onclick = (e)=>{ if(!e.target.closest('input')) inputFax.click(); };
+  inputFax.onchange = ()=>{
+    faxFiles = Array.from(inputFax.files);
+    const nameEl = zoneFax.querySelector('.file-name');
+    const infoEl = zoneFax.querySelector('.file-info');
+    if(nameEl) nameEl.innerHTML = `<i class="fas fa-check-circle"></i> تم اختيار ${faxFiles.length} ملف فاكسات`;
+    if(infoEl) infoEl.textContent = faxFiles.slice(0, 5).map(f=>f.name).join(' | ') + (faxFiles.length > 5 ? ' ...' : '');
+    showToast(`تم اختيار ${faxFiles.length} ملف`,'success');
+  };
+
+  let combineData = [];
+  let currentPage = 1;
+  const rowsPerPage = 100;
+
+  const render = ()=>{
+    const q = normalize(document.getElementById('searchCombine').value);
+    const sort = document.getElementById('sortCombine').value;
+    const repeatFilter = document.getElementById('filterRepeatCombine').value;
+
+    let rows = combineData.filter(r =>
+      !q || normalize(r.name).includes(q) || normalize(r.code).includes(q)
+    );
+
+    if(repeatFilter === '0') rows = rows.filter(r=>r.repeat === 0);
+    else if(repeatFilter === '1') rows = rows.filter(r=>r.repeat === 1);
+    else if(repeatFilter === '2') rows = rows.filter(r=>r.repeat === 2);
+    else if(repeatFilter === '3+') rows = rows.filter(r=>r.repeat >= 3);
+
+    if(sort === 'desc') rows = [...rows].sort((a,b)=>b.required - a.required);
+    else if(sort === 'asc') rows = [...rows].sort((a,b)=>a.required - b.required);
+
+    const total = combineData.length;
+    const matchedFax = combineData.filter(r=>r.faxMatchType !== 'none').length;
+    const multiStore = combineData.filter(r=>r.repeat > 1).length;
+    const positiveRequired = combineData.filter(r=>r.required > 0).length;
+
+    if(!rows.length){
+      document.getElementById('combineResults').innerHTML = `
+        <div style="text-align:center;padding:40px;color:var(--muted)">
+          <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+          <p>${total ? 'لا توجد نتائج' : 'ارفع ملف المجمع + الطلبات + الفاكسات واضغط "ربط الملفات"'}</p>
+        </div>`;
+      return;
+    }
+
+    const totalPages = Math.ceil(rows.length / rowsPerPage);
+    if(currentPage > totalPages) currentPage = totalPages;
+    const startIdx = (currentPage - 1) * rowsPerPage;
+    const pageRows = rows.slice(startIdx, startIdx + rowsPerPage);
+
+    let tableRows = '';
+    pageRows.forEach((r, i)=>{
+      const realIdx = startIdx + i + 1;
+      
+      const requiredClass = r.required > 0 ? 'badge-miss' : (r.required < 0 ? 'badge-match' : '');
+      const faxBadge = r.faxMatchType !== 'none' 
+        ? `<span class="badge-match" style="font-size:11px"><i class="fas fa-check"></i></span>`
+        : `<span class="badge-miss" style="font-size:11px"><i class="fas fa-times"></i></span>`;
+
+      tableRows += `<tr>
+        <td>${realIdx}</td>
+        <td>${r.code || ''}</td>
+        <td>${r.name || ''}</td>
+        <td>${r.price ?? ''}</td>
+        <td>${r.stock ?? 0}</td>
+        <td>${r.netSale ?? 0}</td>
+        <td>${r.orders ?? 0}</td>
+        <td>${r.totalQty ?? 0}</td>
+        <td><span class="${requiredClass}" style="min-width:60px;display:inline-flex;justify-content:center">${r.required}</span></td>
+        <td>${faxBadge}</td>
+        <td>${r.faxDiscount ?? '—'}</td>
+        <td style="font-size:11px;color:var(--muted);max-width:120px;white-space:normal">${r.faxName || '—'}</td>
+        <td>${r.faxPrice ?? '—'}</td>
+        <td><b style="color:#166534">${r.maxDiscount}</b></td>
+        <td style="max-width:250px;white-space:normal;font-size:11px">${r.stores}</td>
+        <td style="max-width:200px;white-space:normal;font-size:11px">${r.discounts}</td>
+        <td><span class="badge-match" style="background:${r.repeat>1?'#dbeafe':'#f0fdfa'};color:${r.repeat>1?'#1e40af':'#0f766e'}">${r.repeat}</span></td>
+      </tr>`;
+    });
+
+    document.getElementById('combineResults').innerHTML = `
+      <div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي الأصناف</div></div>
+        <div class="stat-card"><i class="fas fa-link" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${matchedFax}</div><div class="stat-label">مرتبط بالفاكسات</div></div>
+        <div class="stat-card"><i class="fas fa-copy" style="color:var(--primary)"></i><div class="stat-num" style="color:var(--primary)">${multiStore}</div><div class="stat-label">في أكثر من مخزن</div></div>
+        <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${positiveRequired}</div><div class="stat-label">المطلوب > 0</div></div>
+      </div>
+      <div style="margin:10px 0;color:var(--muted);font-size:13px">
+        <i class="fas fa-info-circle"></i> يُعرض ${pageRows.length} من ${rows.length} صف (صفحة ${currentPage} من ${totalPages})
+      </div>
+      <div class="table-wrap" style="max-height:70vh;overflow:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th><th>الكود</th><th>الصنف</th><th>السعر</th>
+              <th>ك مخزون</th><th>ك صافي بيع</th><th>ك الطلبات</th><th>اجمالي الكمية</th>
+              <th>المطلوب</th><th>✓</th><th>خصم الفاكسات</th><th>صنف الفاكسات</th><th>سعر الفاكسات</th>
+              <th>أعلى خصم</th><th>المخازن</th><th>الخصومات</th><th>التكرار</th>
+            </tr>
+          </thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+      <div style="display:flex;justify-content:center;align-items:center;gap:10px;margin-top:15px;flex-wrap:wrap">
+        <button class="btn-ghost" style="width:auto;padding:8px 16px;margin:0" id="btnPrevCombine" ${currentPage===1?'disabled':''}>
+          <i class="fas fa-chevron-right"></i> السابق
+        </button>
+        <span style="padding:8px 16px;background:#f1f5f9;border-radius:8px;font-weight:600">
+          صفحة ${currentPage} من ${totalPages}
+        </span>
+        <button class="btn-ghost" style="width:auto;padding:8px 16px;margin:0" id="btnNextCombine" ${currentPage===totalPages?'disabled':''}>
+          التالي <i class="fas fa-chevron-left"></i>
+        </button>
       </div>`;
 
-    this.wireUploadZones(['zoneBranch','zoneMatch']);
-    let oneStoreData = [];
-
-    const render = ()=>{
-      const q = normalize(document.getElementById('searchOneStore').value);
-      const f = document.getElementById('filterOneStore').value;
-
-      let rows = oneStoreData.filter(r => !q || normalize(r.name).includes(q));
-      if(f === 'matched') rows = rows.filter(r=>r.matched);
-      else if(f === 'unmatched') rows = rows.filter(r=>!r.matched);
-
-      const matchedCount = oneStoreData.filter(r=>r.matched).length;
-      const unmatchedCount = oneStoreData.length - matchedCount;
-      const ratio = oneStoreData.length ? ((matchedCount/oneStoreData.length)*100).toFixed(1) : 0;
-
-      if(!rows.length){
-        document.getElementById('oneStoreResults').innerHTML = `
-          <div style="text-align:center;padding:40px;color:var(--muted)">
-            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
-            <p>${oneStoreData.length ? 'لا توجد نتائج' : 'ارفع الملفين واضغط "المطابقة"'}</p>
-          </div>`;
-        return;
-      }
-
-      let tableRows = '';
-      rows.forEach((r,i)=>{
-        let pctColor = '#64748b';
-        if(r.matched){
-          if(r.matchType === 'exact' || r.matchType === 'high') pctColor = '#166534';
-          else if(r.matchType === 'medium') pctColor = '#ca8a04';
-          else pctColor = '#dc2626';
-        }
-        const badge = r.matched
-          ? `<span class="badge-match"><i class="fas fa-circle-check"></i> مطابق</span>`
-          : `<span class="badge-miss"><i class="fas fa-circle-xmark"></i> غير مطابق</span>`;
-
-        tableRows += `<tr>
-          <td>${i+1}</td>
-          <td>${r.code || ''}</td>
-          <td>${r.name}</td>
-          <td>${r.price ?? ''}</td>
-          <td>${r.discount ?? 0}</td>
-          <td>${badge}</td>
-          <td><b style="color:${pctColor}">${r.percentage}%</b></td>
-          <td style="font-size:12px;color:var(--muted)">${r.matchName || '—'}</td>
-        </tr>`;
-      });
-
-      document.getElementById('oneStoreResults').innerHTML = `
-        <div class="stats-grid" style="margin:15px 0">
-          <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${oneStoreData.length}</div><div class="stat-label">إجمالي</div></div>
-          <div class="stat-card"><i class="fas fa-circle-check" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${matchedCount}</div><div class="stat-label">مطابق</div></div>
-          <div class="stat-card"><i class="fas fa-circle-xmark" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${unmatchedCount}</div><div class="stat-label">غير مطابق</div></div>
-          <div class="stat-card"><i class="fas fa-percent"></i><div class="stat-num">${ratio}%</div><div class="stat-label">نسبة المطابقة</div></div>
-        </div>
-        <div style="margin:10px 0;color:var(--muted);font-size:13px">
-          <i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${oneStoreData.length} صف
-        </div>
-        <div class="table-wrap" style="max-height:70vh;overflow:auto">
-          <table>
-            <thead><tr>
-              <th>#</th><th>الكود</th><th>الصنف</th><th>السعر</th><th>الخصم</th>
-              <th>التطابق</th><th>النسبة</th><th>صنف التطابق</th>
-            </tr></thead>
-            <tbody>${tableRows}</tbody>
-          </table>
-        </div>`;
-    };
-
-    document.getElementById('searchOneStore').oninput = render;
-    document.getElementById('filterOneStore').onchange = render;
-
-    document.getElementById('btnRunOneStore').onclick = async ()=>{
-      const btn = document.getElementById('btnRunOneStore');
-      const z1 = document.getElementById('zoneBranch');
-      const z2 = document.getElementById('zoneMatch');
-      if(!z1._file || !z2._file){ showToast('❌ ارفع الملفين أولاً','error'); return; }
-      setLoading(btn, true);
-      try{
-        const res = await Matching.runItemsMatch(z1._file, z2._file);
-        oneStoreData = res.rows;
-        render();
-        showToast(`تم المطابقة: ${res.matchCount}/${res.total}`,'success');
-      }catch(err){
-        showToast(err.message || 'حدث خطأ','error');
-      }
-      setLoading(btn, false);
-    };
-
-    document.getElementById('btnClearOneStore').onclick = async ()=>{
-      if(await confirmModal('حذف','حذف البيانات؟')){
-        oneStoreData = [];
-        document.getElementById('oneStoreResults').innerHTML = '';
-        Excel.resetAllZones();
-        showToast('تم الحذف','success');
-      }
-    };
-
-    document.getElementById('btnExportOneStore').onclick = ()=>{
-      if(!oneStoreData.length){ showToast('لا توجد بيانات','error'); return; }
-      const out = oneStoreData.map(r=>({
-        'الكود': r.code,
-        'الصنف': r.name,
-        'السعر': r.price,
-        'الخصم': r.discount,
-        'التطابق': r.matched ? 'مطابق' : 'غير مطابق',
-        'النسبة': r.percentage + '%',
-        'صنف التطابق': r.matchName || ''
-      }));
-      Excel.download(out, 'مطابقة_مخزن_واحد.xlsx', 'مطابقة مخزن واحد');
-    };
-
-    render();
+    const prevBtn = document.getElementById('btnPrevCombine');
+    const nextBtn = document.getElementById('btnNextCombine');
+    if(prevBtn) prevBtn.onclick = ()=>{ if(currentPage>1){ currentPage--; render(); } };
+    if(nextBtn) nextBtn.onclick = ()=>{ if(currentPage<totalPages){ currentPage++; render(); } };
   };
+
+  document.getElementById('searchCombine').oninput = ()=>{ currentPage = 1; render(); };
+  document.getElementById('sortCombine').onchange = ()=>{ currentPage = 1; render(); };
+  document.getElementById('filterRepeatCombine').onchange = ()=>{ currentPage = 1; render(); };
+
+  document.getElementById('btnRunCombine').onclick = async ()=>{
+    const btn = document.getElementById('btnRunCombine');
+    const zCol = document.getElementById('zoneCollector');
+    const zOrd = document.getElementById('zoneOrders');
+    
+    if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(!faxFiles.length){ showToast('❌ ارفع ملف فاكسات واحد على الأقل','error'); return; }
+    
+    setLoading(btn, true);
+    try{
+      const res = await Matching.runCombineMatch(zCol._file, zOrd._file, faxFiles);
+      combineData = res.rows;
+      currentPage = 1;
+      render();
+      showToast(`تم ربط ${res.total} صنف مع ${res.storesCount} مخزن`, 'success');
+    }catch(err){
+      console.error('❌ خطأ:', err);
+      showToast(err.message || 'حدث خطأ','error');
+    }
+    setLoading(btn, false);
+  };
+
+  document.getElementById('btnClearCombine').onclick = async ()=>{
+    if(await confirmModal('حذف','حذف كل البيانات؟')){
+      combineData = [];
+      faxFiles = [];
+      currentPage = 1;
+      document.getElementById('combineResults').innerHTML = '';
+      Excel.resetAllZones();
+      // إعادة تعيين صندوق الفاكسات
+      const zone = document.getElementById('zoneFaxFiles');
+      const input = zone.querySelector('input[type=file]');
+      if(input) input.value = '';
+      const nameEl = zone.querySelector('.file-name');
+      const infoEl = zone.querySelector('.file-info');
+      if(nameEl) nameEl.innerHTML = '';
+      if(infoEl) infoEl.innerHTML = '';
+      showToast('تم الحذف','success');
+    }
+  };
+
+  document.getElementById('btnExportCombine').onclick = ()=>{
+    if(!combineData.length){ showToast('لا توجد بيانات','error'); return; }
+    const out = combineData.map(r=>({
+      'الكود': r.code,
+      'الصنف': r.name,
+      'السعر': r.price,
+      'ك مخزون': r.stock,
+      'ك صافي بيع': r.netSale,
+      'ك الطلبات': r.orders,
+      'اجمالي الكمية': r.totalQty,
+      'المطلوب': r.required,
+      'خصم الفاكسات': r.faxDiscount ?? '—',
+      'صنف الفاكسات': r.faxName || '—',
+      'سعر الفاكسات': r.faxPrice ?? '—',
+      'أعلى خصم': r.maxDiscount,
+      'المخازن': r.stores,
+      'الخصومات': r.discounts,
+      'التكرار': r.repeat
+    }));
+    Excel.download(out, 'ربط_المجمع.xlsx', 'ربط المجمع');
+  };
+
+  render();
+};
 
   renderMode();
   return;
@@ -1255,6 +1356,313 @@ if(view === 'items-match'){
       };
       return;
     }
+
+    /* ============================================================
+   T) مطابق طيبة كير — تابين
+   ============================================================ */
+if(view === 'taiba-match'){
+  el.innerHTML = `
+    <div class="card">
+      <h3><i class="fas fa-link"></i> مطابق طيبة كير</h3>
+      <div class="sub-tabs" id="taibaModeTabs" style="margin-bottom:15px">
+        <button class="active" data-mode="match"><i class="fas fa-code-compare"></i> مطابقة طيبة كير</button>
+        <button data-mode="pull"><i class="fas fa-download"></i> سحب طيبة كير</button>
+      </div>
+      <div id="taibaContent"></div>
+    </div>`;
+
+  const content = document.getElementById('taibaContent');
+  let currentMode = 'match';
+
+  document.querySelectorAll('#taibaModeTabs button').forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll('#taibaModeTabs button').forEach(x=>x.classList.remove('active'));
+      btn.classList.add('active');
+      currentMode = btn.dataset.mode;
+      renderMode();
+    };
+  });
+
+  const renderMode = ()=>{
+    if(currentMode === 'match') renderMatchMode();
+    else renderPullMode();
+  };
+
+  /* ============ وضع 1: مطابقة طيبة كير ============ */
+  const renderMatchMode = ()=>{
+    content.innerHTML = `
+      <div class="card" style="background:#f8fafc">
+        <h3><i class="fas fa-code-compare"></i> مطابقة طيبة كير — 3 ملفات</h3>
+        <p style="color:var(--muted);margin-bottom:15px">
+          <i class="fas fa-info-circle"></i> ارفع الملفات الثلاثة ثم اضغط "مطابقة"
+        </p>
+        ${this.uploadZone('zoneTMLink','الملف 1: الربط (كود طيبة، كود الفرع، الصنف، السعر، الخصم، الكمية)', null, 'fa-link')}
+        ${this.uploadZone('zoneTMTiba','الملف 2: طيبة كير (الكود، الصنف، السعر، الخصم، الكمية)', null, 'fa-database')}
+        ${this.uploadZone('zoneTMCol','الملف 3: المجمع (الكود، الصنف)', null, 'fa-layer-group')}
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunTM"><i class="fas fa-play"></i> مطابقة</button>
+          <button class="btn-ghost" id="btnClearTM"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="searchTM" placeholder="🔍 بحث بالصنف أو الكود...">
+          <button class="btn-primary" id="exportTM" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+        </div>
+        <div id="tmResults"></div>
+      </div>`;
+
+    this.wireUploadZones(['zoneTMLink','zoneTMTiba','zoneTMCol']);
+    let baseRows = [];
+
+    const render = ()=>{
+      const q = normalize(document.getElementById('searchTM').value);
+      let rows = baseRows.filter(r =>
+        !q || normalize(r.name).includes(q) ||
+        normalize(r.tibaCode).includes(q) ||
+        normalize(r.branchCode).includes(q)
+      );
+
+      if(!rows.length){
+        document.getElementById('tmResults').innerHTML = `
+          <div style="text-align:center;padding:40px;color:var(--muted)">
+            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+            <p>${baseRows.length ? 'لا توجد نتائج' : 'ارفع الملفات الثلاثة واضغط "مطابقة"'}</p>
+          </div>`;
+        return;
+      }
+
+      let tableRows = '';
+      rows.forEach((r,i)=>{
+        tableRows += `<tr>
+          <td>${i+1}</td>
+          <td>${r.tibaCode || '—'}</td>
+          <td>${r.branchCode || '—'}</td>
+          <td>${r.name || ''}</td>
+          <td>${r.price ?? ''}</td>
+          <td>${r.discount ?? ''}</td>
+          <td>${r.qty ?? ''}</td>
+        </tr>`;
+      });
+
+      document.getElementById('tmResults').innerHTML = `
+        <div class="stats-grid" style="margin:15px 0">
+          <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${baseRows.length}</div><div class="stat-label">إجمالي الأصناف</div></div>
+          <div class="stat-card"><i class="fas fa-circle-check" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${baseRows.filter(r=>r.tibaCode).length}</div><div class="stat-label">لها كود طيبة</div></div>
+          <div class="stat-card"><i class="fas fa-link" style="color:var(--primary)"></i><div class="stat-num" style="color:var(--primary)">${baseRows.filter(r=>r.branchCode).length}</div><div class="stat-label">لها كود فرع</div></div>
+        </div>
+        <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${baseRows.length} صف</div>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto">
+          <table>
+            <thead><tr>
+              <th>#</th><th>كود طيبة كير</th><th>كود الفرع</th><th>الصنف</th>
+              <th>السعر</th><th>الخصم</th><th>الكمية</th>
+            </tr></thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>`;
+    };
+
+    document.getElementById('searchTM').oninput = render;
+
+    document.getElementById('btnRunTM').onclick = async ()=>{
+      const btn = document.getElementById('btnRunTM');
+      const z1 = document.getElementById('zoneTMLink');
+      const z2 = document.getElementById('zoneTMTiba');
+      const z3 = document.getElementById('zoneTMCol');
+      if(!z1._file){ showToast('❌ الملف 1 غير صالح','error'); z1.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!z2._file){ showToast('❌ الملف 2 غير صالح','error'); z2.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!z3._file){ showToast('❌ الملف 3 غير صالح','error'); z3.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      setLoading(btn, true);
+      try{
+        const res = await Matching.runTaibaMatch(z1._file, z2._file, z3._file);
+        baseRows = res.rows;
+        render();
+        showToast(`تمت المطابقة: ${res.total} صنف`,'success');
+      }catch(err){ showToast(err.message || 'حدث خطأ','error'); }
+      setLoading(btn, false);
+    };
+
+    document.getElementById('btnClearTM').onclick = async ()=>{
+      if(await confirmModal('حذف','حذف البيانات؟')){
+        baseRows = [];
+        document.getElementById('tmResults').innerHTML = '';
+        Excel.resetAllZones();
+        showToast('تم الحذف','success');
+      }
+    };
+
+    document.getElementById('exportTM').onclick = ()=>{
+      if(!baseRows.length){ showToast('لا توجد بيانات','error'); return; }
+      const out = baseRows.map(r=>({
+        'كود طيبة كير': r.tibaCode || '',
+        'كود الفرع': r.branchCode || '',
+        'الصنف': r.name || '',
+        'السعر': r.price ?? '',
+        'الخصم': r.discount ?? '',
+        'الكمية': r.qty ?? ''
+      }));
+      Excel.download(out, 'مطابقة_طيبة_كير.xlsx', 'مطابقة طيبة كير');
+    };
+
+    render();
+  };
+
+  /* ============ وضع 2: سحب طيبة كير ============ */
+  const renderPullMode = ()=>{
+    content.innerHTML = `
+      <div class="card" style="background:#f8fafc">
+        <h3><i class="fas fa-download"></i> سحب طيبة كير — 4 ملفات</h3>
+        <p style="color:var(--muted);margin-bottom:15px">
+          <i class="fas fa-info-circle"></i> الملف 4 (الطلبات) اختياري — إن لم يُرفع تكون ك الطلبات = 0
+        </p>
+        ${this.uploadZone('zoneTPLink','الملف 1: الربط (كود طيبة، كود الفرع، الصنف، السعر، الخصم، الكمية)', null, 'fa-link')}
+        ${this.uploadZone('zoneTPTiba','الملف 2: طيبة كير (الكود، الصنف، الخصم، الكمية)', null, 'fa-database')}
+        ${this.uploadZone('zoneTPCol','الملف 3: المجمع (الكود، الصنف، ك مخزون، ك صافي بيع)', null, 'fa-layer-group')}
+        ${this.uploadZone('zoneTPOrd','الملف 4: الطلبات (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-up-from-line')}
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunTP"><i class="fas fa-play"></i> الفرق</button>
+          <button class="btn-ghost" id="btnClearTP"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="searchTP" placeholder="🔍 بحث بالصنف أو الكود...">
+          <select id="sortTP">
+            <option value="desc">⬇️ المطلوب (الأكبر → الأصغر)</option>
+            <option value="asc">⬆️ المطلوب (الأصغر → الأكبر)</option>
+            <option value="all">📋 الكل (بدون ترتيب)</option>
+          </select>
+          <button class="btn-primary" id="exportTP" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+        </div>
+        <div id="tpResults"></div>
+      </div>`;
+
+    this.wireUploadZones(['zoneTPLink','zoneTPTiba','zoneTPCol','zoneTPOrd']);
+    let baseRows = [];
+
+    const render = ()=>{
+      const q = normalize(document.getElementById('searchTP').value);
+      const sort = document.getElementById('sortTP').value;
+
+      let rows = baseRows.filter(r =>
+        !q || normalize(r.name).includes(q) ||
+        normalize(r.tibaCode).includes(q) ||
+        normalize(r.branchCode).includes(q)
+      );
+
+      if(sort === 'desc') rows = [...rows].sort((a,b)=>b.required - a.required);
+      else if(sort === 'asc') rows = [...rows].sort((a,b)=>a.required - b.required);
+
+      if(!rows.length){
+        document.getElementById('tpResults').innerHTML = `
+          <div style="text-align:center;padding:40px;color:var(--muted)">
+            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+            <p>${baseRows.length ? 'لا توجد نتائج' : 'ارفع الملفات واضغط "الفرق"'}</p>
+          </div>`;
+        return;
+      }
+
+      let tableRows = '';
+      rows.forEach((r,i)=>{
+        const reqClass = r.required > 0 ? 'badge-miss' : (r.required < 0 ? 'badge-match' : '');
+        tableRows += `<tr>
+          <td>${i+1}</td>
+          <td>${r.tibaCode || ''}</td>
+          <td>${r.branchCode || ''}</td>
+          <td>${r.name || ''}</td>
+          <td>${r.price ?? ''}</td>
+          <td>${r.discount ?? ''}</td>
+          <td>${r.qty ?? ''}</td>
+          <td>${r.stock ?? 0}</td>
+          <td>${r.netSale ?? 0}</td>
+          <td>${r.orders ?? 0}</td>
+          <td>${r.totalQty ?? 0}</td>
+          <td><span class="${reqClass}" style="min-width:60px;display:inline-flex;justify-content:center">${r.required}</span></td>
+        </tr>`;
+      });
+
+      const positive = baseRows.filter(r=>r.required > 0).length;
+      const negative = baseRows.filter(r=>r.required < 0).length;
+
+      document.getElementById('tpResults').innerHTML = `
+        <div class="stats-grid" style="margin:15px 0">
+          <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${baseRows.length}</div><div class="stat-label">إجمالي</div></div>
+          <div class="stat-card"><i class="fas fa-arrow-trend-up" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${positive}</div><div class="stat-label">المطلوب > 0</div></div>
+          <div class="stat-card"><i class="fas fa-arrow-trend-down" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${negative}</div><div class="stat-label">المطلوب < 0</div></div>
+        </div>
+        <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${baseRows.length} صف</div>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto">
+          <table>
+            <thead><tr>
+              <th>#</th><th>كود طيبة كير</th><th>كود الفرع</th><th>الصنف</th>
+              <th>السعر</th><th>الخصم</th><th>الكمية</th>
+              <th>ك مخزون</th><th>ك صافي بيع</th><th>ك الطلبات</th>
+              <th>إجمالي الكمية</th><th>المطلوب</th>
+            </tr></thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>`;
+    };
+
+    document.getElementById('searchTP').oninput = render;
+    document.getElementById('sortTP').onchange = render;
+
+    document.getElementById('btnRunTP').onclick = async ()=>{
+      const btn = document.getElementById('btnRunTP');
+      const z1 = document.getElementById('zoneTPLink');
+      const z2 = document.getElementById('zoneTPTiba');
+      const z3 = document.getElementById('zoneTPCol');
+      const z4 = document.getElementById('zoneTPOrd');
+      if(!z1._file){ showToast('❌ الملف 1 غير صالح','error'); z1.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!z2._file){ showToast('❌ الملف 2 غير صالح','error'); z2.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!z3._file){ showToast('❌ الملف 3 غير صالح','error'); z3.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      setLoading(btn, true);
+      try{
+        const res = await Matching.runTaibaPull(z1._file, z2._file, z3._file, z4._file || null);
+        baseRows = res.rows;
+        render();
+        showToast(`تم الحساب: ${res.total} صنف`,'success');
+      }catch(err){ showToast(err.message || 'حدث خطأ','error'); }
+      setLoading(btn, false);
+    };
+
+    document.getElementById('btnClearTP').onclick = async ()=>{
+      if(await confirmModal('حذف','حذف البيانات؟')){
+        baseRows = [];
+        document.getElementById('tpResults').innerHTML = '';
+        Excel.resetAllZones();
+        showToast('تم الحذف','success');
+      }
+    };
+
+    document.getElementById('exportTP').onclick = ()=>{
+      if(!baseRows.length){ showToast('لا توجد بيانات','error'); return; }
+      const sort = document.getElementById('sortTP').value;
+      let rows = [...baseRows];
+      if(sort === 'desc') rows.sort((a,b)=>b.required - a.required);
+      else if(sort === 'asc') rows.sort((a,b)=>a.required - b.required);
+
+      const out = rows.map(r=>({
+        'كود طيبة كير': r.tibaCode || '',
+        'كود الفرع': r.branchCode || '',
+        'الصنف': r.name || '',
+        'السعر': r.price ?? '',
+        'الخصم': r.discount ?? '',
+        'الكمية': r.qty ?? '',
+        'ك مخزون': r.stock ?? 0,
+        'ك صافي بيع': r.netSale ?? 0,
+        'ك الطلبات': r.orders ?? 0,
+        'إجمالي الكمية': r.totalQty ?? 0,
+        'المطلوب': r.required ?? 0
+      }));
+      Excel.download(out, 'سحب_طيبة_كير.xlsx', 'سحب طيبة كير');
+    };
+
+    render();
+  };
+
+  renderMode();
+  return;
+}
+
+
   },
 
   uploadZone(id, label, requiredColumns = null, icon = 'fa-cloud-arrow-up'){
