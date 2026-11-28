@@ -171,53 +171,100 @@ async runItemsMatchAllStores(files){
 },
 
 /* ============================================================
-   1-B) مطابقة الأصناف — وضع "رفع مخزن واحد"
-   - ملف 1 (الفرع): [الكود] [الصنف] [السعر]
-   - ملف 2 (المطابقة): [الصنف] [السعر] [الخصم]
-   - الناتج: الكود | الصنف | السعر | الخصم | التطابق | النسبة | صنف التطابق
+   1-C) ربط المجمع — ربط ملف المجمع + الطلبات + 50+ ملف فاكسات
+   
+   الملف 1 (المجمع):  [الكود] [الصنف] [السعر] [ك مخزون] [ك صافي بيع]
+   الملف 2 (الطلبات): [الكود] [الكمية] [الصنف] — اختياري
+   الملفات 3+ (الفاكسات): [الصنف] [السعر] [الخصم] — 50+ ملف (اسم الملف = اسم المخزن)
+   
+   الناتج:
+   - الكود + الصنف + السعر + ك مخزون + ك صافي بيع ← من المجمع
+   - ك الطلبات ← من الطلبات (بربط الكود) أو 0
+   - إجمالي الكمية = ك مخزون + ك الطلبات
+   - المطلوب = ك صافي بيع − إجمالي الكمية
+   - خصم/صنف/سعر الفاكسات ← من أول ملف فاكسات يطابق الصنف
+   - أعلى خصم + المخازن + الخصومات + التكرار ← من كل ملفات الفاكسات
    ============================================================ */
-async runItemsMatch(fileBranch, fileMatch){
+async runCombineMatch(fileCollector, fileOrders, faxFiles){
   const startTime = performance.now();
-
-  const d1 = await Excel.readFileAsArray(fileBranch);
-  const d2 = await Excel.readFileAsArray(fileMatch);
-
-  const branchRows = d1.rows, branchHeaders = d1.headers;
-  const matchRows = d2.rows, matchHeaders = d2.headers;
-
+  
   console.log('═══════════════════════════════════════');
-  console.log('📊 صفوف الفرع:', branchRows.length);
-  console.log('📊 صفوف المطابقة:', matchRows.length);
+  console.log('📊 ملفات الفاكسات:', faxFiles.length);
 
-  if(branchHeaders.length < 3) throw new Error('❌ ملف الفرع يجب أن يحتوي على 3 أعمدة');
-  if(matchHeaders.length < 3) throw new Error('❌ ملف المطابقة يجب أن يحتوي على 3 أعمدة');
+  // ===== 1) قراءة المجمع =====
+  const dCol = await Excel.readFileAsArray(fileCollector);
+  const collector = dCol.rows, colHeaders = dCol.headers;
+  
+  if(colHeaders.length < 5){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 5 أعمدة: [الكود، الصنف، السعر، ك مخزون، ك صافي بيع]. الموجود: ${colHeaders.length}`);
+  }
+  
+  const cCol = {
+    code: colHeaders[0],
+    name: colHeaders[1],
+    price: colHeaders[2],
+    stock: colHeaders[3],
+    netSale: colHeaders[4]
+  };
 
-  const bCode  = branchHeaders[0];
-  const bName  = branchHeaders[1];
-  const bPrice = branchHeaders[2];
+  // ===== 2) قراءة الطلبات (اختياري) =====
+  let orders = [], cOrd = null;
+  if(fileOrders){
+    const dOrd = await Excel.readFileAsArray(fileOrders);
+    orders = dOrd.rows;
+    const ordHeaders = dOrd.headers;
+    if(ordHeaders.length >= 3){
+      cOrd = { code: ordHeaders[0], qty: ordHeaders[1], name: ordHeaders[2] };
+    }
+  }
 
-  const mName  = matchHeaders[0];
-  const mPrice = matchHeaders[1];
-  const mDisc  = matchHeaders[2];
+  // ===== 3) قراءة كل ملفات الفاكسات =====
+  const faxStores = [];
+  for(let i = 0; i < faxFiles.length; i++){
+    const f = faxFiles[i];
+    const storeName = f.name.replace(/\.(xlsx|xls|csv)$/i, '').trim();
+    try{
+      const d = await Excel.readFileAsArray(f);
+      if(d.headers.length < 3){
+        console.warn(`⚠️ ${storeName}: لا يحتوي على 3 أعمدة — تخطي`);
+        continue;
+      }
+      const cFax = { name: d.headers[0], price: d.headers[1], discount: d.headers[2] };
+      const items = d.rows.map(r=>({
+        name: String(r[cFax.name] ?? '').trim(),
+        price: toNum(r[cFax.price]),
+        discount: toNum(r[cFax.discount])
+      })).filter(x => x.name);
+      
+      faxStores.push({ name: storeName, items });
+      console.log(`✅ ${storeName}: ${items.length} صنف`);
+    }catch(err){
+      console.error(`❌ ${storeName}: ${err.message}`);
+    }
+  }
 
-  // ===== نفس دوال التنظيف =====
+  console.log(`✅ تم قراءة ${faxStores.length} ملف فاكسات`);
+
+  // ===== 4) تطبيع =====
   const cleanPrice = (str)=>{
     if(str == null) return '';
     let s = String(str).trim();
-    s = s.replace(/\/\s*\d+(\.\d+)?\s*(جنيه|جنية|ج|جم|جنيهًا)\s*$/gi, '');
-    s = s.replace(/ق\s*\/\s*\d+(\.\d+)?\s*(جنيه|جنية|ج|جم|جنيهًا)?\s*$/gi, '');
-    s = s.replace(/\/\s*\d+(\.\d+)?\s*(جنيه|جنية|ج|جم|جنيهًا)?/gi, '');
-    s = s.replace(/\b\d+(\.\d+)?\s*(جنيه|جنية|جنيهًا)\b/gi, '');
+    s = s.replace(/\s*ق?\s*\/\s*\d+(\.\d+)?\s*(جنيه|جنية|ج|جم|جنيهًا)?\s*$/gi, '');
+    s = s.replace(/\s*\/\s*\d+(\.\d+)?\s*(جنيه|جنية|ج|جم|جنيهًا)?\s*$/gi, '');
+    s = s.replace(/\s*\b\d+(\.\d+)?\s*(جنيه|جنية|جنيهًا)\b\s*$/gi, '');
+    s = s.replace(/\s*\b\d+(\.\d+)?\s*ج\s*$/gi, '');
     return s.trim();
   };
 
   const removeExtras = (str)=>{
     if(!str) return '';
-    let s = str;
-    const extras = ['س ج','سج','س ق','سق','جديد','جديده','جديدة','قديم','قديمه','قديمة',
-      'اقراص','قرص','كبسول','كبسوله','امبول','امبولات','امبوله','عرض','عروض','سعر','جنيه','جنية'];
+    let s = ' ' + str + ' ';
+    const extras = ['س ج','سج','س ق','سق','س.ج','س.ق',' س ',' ج ',' ق ',
+      'جديد','جديده','جديدة','جدد','قديم','قديمه','قديمة',
+      'اقراص','اقرص','قرص','أقراص','كبسول','كبسوله','كبسولة','كبسولات',
+      'امبول','امبوله','امبولة','امبولات','عرض','عروض','سعر','جنيه','جنية','جنيهًا'];
     extras.forEach(w => {
-      s = s.replace(new RegExp(`(^|\\s)${w}(\\s|$)`, 'gi'), ' ');
+      s = s.replace(new RegExp(`\\s${w.trim()}\\s`, 'gi'), ' ');
     });
     return s.replace(/\s+/g, ' ').trim();
   };
@@ -243,6 +290,7 @@ async runItemsMatch(fileBranch, fileMatch){
   };
 
   const concMatch = (a, b)=>{
+    if(!a.length && !b.length) return true;
     if(!a.length || !b.length) return true;
     if(a.length !== b.length) return false;
     for(let i = 0; i < a.length; i++) if(Math.abs(a[i]-b[i]) > 0.01) return false;
@@ -252,129 +300,173 @@ async runItemsMatch(fileBranch, fileMatch){
   const stripNumbers = (s)=> s.replace(/\d+(?:\.\d+)?/g, ' ').replace(/\s+/g, ' ').trim();
   const fullClean = (str)=> removeExtras(normalizeText(cleanPrice(str)));
 
-  const levenshtein = (a, b)=>{
-    if(a === b) return 0;
-    const la = a.length, lb = b.length;
-    if(!la) return lb; if(!lb) return la;
-    if(Math.abs(la-lb) > Math.max(la,lb)*0.4) return Math.max(la,lb);
-    let prev = new Array(lb+1), curr = new Array(lb+1);
-    for(let j=0;j<=lb;j++) prev[j]=j;
-    for(let i=1;i<=la;i++){
-      curr[0]=i;
-      for(let j=1;j<=lb;j++){
-        curr[j] = a[i-1]===b[j-1] ? prev[j-1] : Math.min(prev[j-1],curr[j-1],prev[j])+1;
+  // ===== 5) فهرس الطلبات (الكود → مجموع الكميات) =====
+  const ordMap = {};
+  if(cOrd){
+    orders.forEach(r=>{
+      const k = normalize(r[cOrd.code]);
+      if(k) ordMap[k] = (ordMap[k] || 0) + toNum(r[cOrd.qty]);
+    });
+  }
+
+  // ===== 6) فهرس الفاكسات (الصنف → مجموعة من المخازن) =====
+  console.log('🔧 بناء فهرس الفاكسات...');
+  
+  const faxIndex = {}; // cleanName → { stores: Set, discounts: [], firstPrice, firstDiscount, firstRawName }
+  const faxItems = []; // للبحث الضبابي
+
+  faxStores.forEach(store=>{
+    store.items.forEach(it=>{
+      const clean = fullClean(it.name);
+      if(!clean) return;
+      const noNum = stripNumbers(clean);
+
+      if(!faxIndex[clean]){
+        faxIndex[clean] = {
+          stores: new Set(),
+          discounts: [],
+          storeDiscounts: {},
+          firstPrice: it.price,
+          firstDiscount: it.discount,
+          firstRawName: it.name,
+          conc: extractConc(it.name)
+        };
       }
-      [prev,curr] = [curr,prev];
-    }
-    return prev[lb];
-  };
 
-  // بناء فهرس المطابقة
-  const exactIndex = {};
-  const noNumIndex = {};
-  const wordTokens = [];
+      faxIndex[clean].stores.add(store.name);
+      faxIndex[clean].discounts.push(it.discount);
+      faxIndex[clean].storeDiscounts[store.name] = it.discount;
 
-  matchRows.forEach(r=>{
-    const raw = String(r[mName] ?? '').trim();
-    if(!raw) return;
-    const clean = fullClean(raw);
-    if(!clean) return;
-    const noNum = stripNumbers(clean);
-    if(!exactIndex[clean]) exactIndex[clean] = r;
-    if(noNum){
-      if(!noNumIndex[noNum]) noNumIndex[noNum] = [];
-      noNumIndex[noNum].push(r);
-    }
-    wordTokens.push({
-      clean, noNum,
-      words: clean.split(' ').filter(w=>w.length>=2),
-      conc: extractConc(raw),
-      row: r
+      faxItems.push({
+        clean, noNum,
+        words: clean.split(' ').filter(w=>w.length>=2),
+        conc: extractConc(it.name),
+        storeName: store.name,
+        item: it,
+        data: faxIndex[clean]
+      });
     });
   });
 
-  // المطابقة
-  const result = branchRows.map(r=>{
-    const code  = String(r[bCode] ?? '').trim();
-    const name  = String(r[bName] ?? '').trim();
-    const price = toNum(r[bPrice]);
+  console.log(`✅ فهرس الفاكسات: ${Object.keys(faxIndex).length} صنف فريد`);
+
+  // ===== 7) ربط المجمع مع الطلبات والفاكسات =====
+  console.log('🔧 بدء الربط...');
+
+  const result = collector.map(r=>{
+    const code = String(r[cCol.code] ?? '').trim();
+    const name = String(r[cCol.name] ?? '').trim();
+    const price = toNum(r[cCol.price]);
+    const stock = toNum(r[cCol.stock]);
+    const netSale = toNum(r[cCol.netSale]);
     const clean = fullClean(name);
     const noNum = stripNumbers(clean);
-    const words = clean.split(' ').filter(w=>w.length>=2);
     const conc = extractConc(name);
+    const words = clean.split(' ').filter(w=>w.length>=2);
 
-    let matchRow = null;
-    let matchType = 'none';
-    let score = 0;
-    let matched = false;
+    // ك الطلبات
+    const ordQty = ordMap[normalize(code)] || 0;
 
-    // 1) تام
-    if(exactIndex[clean]){
-      matchRow = exactIndex[clean]; matched = true; matchType = 'exact'; score = 1;
+    // اجمالي الكمية + المطلوب
+    const totalQty = stock + ordQty;
+    const required = netSale - totalQty;
+
+    // مطابقة الفاكسات
+    let faxData = null;
+    let faxMatchType = 'none';
+
+    // 1) مطابقة تامة
+    if(faxIndex[clean]){
+      faxData = faxIndex[clean];
+      faxMatchType = 'exact';
     }
-
     // 2) بدون أرقام
-    if(!matchRow && noNum && noNumIndex[noNum]){
-      for(const cand of noNumIndex[noNum]){
-        const candConc = extractConc(String(cand[mName] ?? ''));
-        if(!concMatch(conc, candConc)) continue;
-        const candClean = fullClean(String(cand[mName] ?? ''));
-        const dist = levenshtein(clean, candClean);
-        const maxLen = Math.max(clean.length, candClean.length);
-        const s = maxLen ? (1 - dist / maxLen) : 1;
-        if(s >= 0.85){ matchRow = cand; matched = true; matchType = 'noNumbers'; score = s; break; }
+    else if(noNum){
+      const candidates = faxItems.filter(x => x.noNum === noNum);
+      for(const c of candidates){
+        if(concMatch(conc, c.conc)){
+          faxData = c.data;
+          faxMatchType = 'noNumbers';
+          break;
+        }
       }
     }
-
-    // 3) كلمات
-    if(!matchRow && words.length >= 2){
+    // 3) ضبابي (كلمات مشتركة)
+    if(!faxData && words.length >= 2){
       const firstWord = words[0];
-      const candidates = wordTokens.filter(x => x.words[0] === firstWord || x.words.some(w=>w===firstWord));
       let best = null, bestScore = 0;
-      for(const x of candidates){
+      for(const x of faxItems){
         if(!concMatch(conc, x.conc)) continue;
-        if(Math.abs(x.words.length - words.length) > 2) continue;
+        if(x.words[0] !== firstWord && !x.words.some(w => w === firstWord)) continue;
 
         const setX = new Set(x.words);
         let common = 0;
-        for(const w of words) if(setX.has(w)) common++;
+        for(const w of words){ if(setX.has(w)) common++; }
         const wordRatio = common / Math.max(words.length, x.words.length);
 
-        if(wordRatio >= 0.85){ if(wordRatio > bestScore){ bestScore = wordRatio; best = x.row; } continue; }
-        if(wordRatio >= 0.5){
-          const dist = levenshtein(clean, x.clean);
-          const maxLen = Math.max(clean.length, x.clean.length);
-          const s = maxLen ? (1 - dist / maxLen) : 0;
-          if(s > bestScore){ bestScore = s; best = x.row; }
+        if(wordRatio > bestScore && wordRatio >= 0.75){
+          bestScore = wordRatio;
+          best = x.data;
         }
       }
-      if(best && bestScore >= 0.85){
-        matchRow = best; matched = true;
-        matchType = bestScore >= 0.95 ? 'high' : (bestScore >= 0.90 ? 'medium' : 'low');
-        score = bestScore;
+      if(best){
+        faxData = best;
+        faxMatchType = 'fuzzy';
       }
     }
 
-    const discount = matchRow ? toNum(matchRow[mDisc]) : 0;
-    const matchName = matchRow ? String(matchRow[mName] ?? '') : '';
+    // استخراج بيانات الفاكسات
+    let faxName = '', faxPrice = null, faxDiscount = null;
+    let maxDiscount = null, maxDiscountStore = '';
+    let storesList = '', discountsList = '', repeat = 0;
+
+    if(faxData){
+      faxName = faxData.firstRawName;
+      faxPrice = faxData.firstPrice;
+      faxDiscount = faxData.firstDiscount;
+      repeat = faxData.stores.size;
+      storesList = Array.from(faxData.stores).join(' | ');
+      discountsList = faxData.discounts.join(' | ');
+
+      // أعلى خصم
+      const storesArr = Array.from(faxData.stores);
+      storesArr.forEach(s=>{
+        const d = faxData.storeDiscounts[s];
+        if(maxDiscount === null || d > maxDiscount){
+          maxDiscount = d;
+          maxDiscountStore = s;
+        }
+      });
+    }
 
     return {
-      code, name, price, discount, matched, matchType,
-      percentage: Math.round(score * 100),
-      matchName, cleanedName: clean
+      code, name, price, stock, netSale,
+      orders: ordQty, totalQty, required,
+      faxName, faxPrice, faxDiscount,
+      maxDiscount: maxDiscount !== null ? maxDiscount : '—',
+      maxDiscountStore,
+      stores: storesList || '—',
+      discounts: discountsList || '—',
+      repeat,
+      faxMatchType
     };
   });
 
-  const matchCount = result.filter(r=>r.matched).length;
-  const ratio = result.length ? ((matchCount/result.length)*100).toFixed(1) : 0;
-  const typeStats = {};
-  result.filter(r=>r.matched).forEach(r=>{ typeStats[r.matchType] = (typeStats[r.matchType]||0)+1; });
+  // ترتيب حسب المطلوب (الأكبر للأصغر)
+  result.sort((a, b) => b.required - a.required);
 
+  const matchedFax = result.filter(r => r.faxMatchType !== 'none').length;
   const endTime = performance.now();
-  console.log(`✅ المطابقة: ${matchCount}/${result.length} (${ratio}%)`, typeStats);
+  
+  console.log(`✅ ربط الفاكسات: ${matchedFax}/${result.length}`);
   console.log(`⏱️ ${((endTime-startTime)/1000).toFixed(2)} ثانية`);
 
-  return { rows: result, ratio, matchCount, total: result.length };
+  return {
+    rows: result,
+    total: result.length,
+    matchedFax,
+    storesCount: faxStores.length
+  };
 },
   /* ============================================================
      2) فرق الجملة
@@ -826,6 +918,329 @@ async runItemsMatch(fileBranch, fileMatch){
     const filtered = result.filter(r => r.diff > -2);
     return filtered;
   },
+
+  /* ============================================================
+   T-1) مطابقة طيبة كير — 3 ملفات
+   الملف 1 (الربط):     [كود طيبة][كود الفرع][الصنف][السعر][الخصم][الكمية]
+   الملف 2 (طيبة كير):  [الكود][الصنف][السعر][الخصم][الكمية]
+   الملف 3 (المجمع):    [الكود][الصنف]
+   
+   الناتج: كود طيبة كير | كود الفرع | الصنف | السعر | الخصم | الكمية
+   ============================================================ */
+async runTaibaMatch(fileLink, fileTaiba, fileCollector){
+  const startTime = performance.now();
+
+  const dL = await Excel.readFileAsArray(fileLink);
+  const dT = await Excel.readFileAsArray(fileTaiba);
+  const dG = await Excel.readFileAsArray(fileCollector);
+
+  const linkRows = dL.rows, linkHeaders = dL.headers;
+  const tibaRows = dT.rows, tibaHeaders = dT.headers;
+  const colRows  = dG.rows, colHeaders  = dG.headers;
+
+  if(linkHeaders.length < 6){
+    throw new Error(`❌ ملف الربط يجب أن يحتوي على 6 أعمدة: [كود طيبة، كود الفرع، الصنف، السعر، الخصم، الكمية]. الموجود: ${linkHeaders.length}`);
+  }
+  if(tibaHeaders.length < 5){
+    throw new Error(`❌ ملف طيبة كير يجب أن يحتوي على 5 أعمدة: [الكود، الصنف، السعر، الخصم، الكمية]. الموجود: ${tibaHeaders.length}`);
+  }
+  if(colHeaders.length < 2){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على عمودين: [الكود، الصنف]. الموجود: ${colHeaders.length}`);
+  }
+
+  const cL = { tibaCode: linkHeaders[0], branchCode: linkHeaders[1], name: linkHeaders[2], price: linkHeaders[3], discount: linkHeaders[4], qty: linkHeaders[5] };
+  const cT = { code: tibaHeaders[0], name: tibaHeaders[1], price: tibaHeaders[2], discount: tibaHeaders[3], qty: tibaHeaders[4] };
+  const cG = { code: colHeaders[0], name: colHeaders[1] };
+
+  /* ============================================================
+     دوال تطبيع مساعدة (محلية) — نسخة متسامحة
+     ============================================================ */
+  const removeExtras = (s)=>{
+    if(!s) return '';
+    let t = ' ' + s + ' ';
+    const extras = ['س ج','سج','س ق','سق','س.ج','س.ق','جديد','جديده','جديدة',
+      'قديم','قديمه','قديمة','اقراص','اقرص','قرص','أقراص',
+      'كبسول','كبسوله','كبسولة','كبسولات','امبول','امبوله','امبولة','امبولات',
+      'عرض','عروض','سعر','جنيه','جنية','جنيهًا'];
+    extras.forEach(w => {
+      t = t.replace(new RegExp(`\\s${w.trim()}\\s`, 'gi'), ' ');
+    });
+    return t.replace(/\s+/g,' ').trim();
+  };
+  const stripNumbers = (s)=> s.replace(/\d+(?:\.\d+)?/g,' ').replace(/\s+/g,' ').trim();
+  const fullClean = (str)=> removeExtras(normalize(String(str ?? '')));
+  const noNumKey   = (str)=> stripNumbers(fullClean(str));
+
+  /* ============================================================
+     1) فهرس طيبة كير: الصنف → بيانات (مع مستويي مطابقة)
+     ============================================================ */
+  const tibaByName = {};    // مفتاح تام
+  const tibaByNoNum = {};   // مفتاح بدون أرقام وكلمات زائدة (احتياطي)
+
+  tibaRows.forEach(r=>{
+    const name = String(r[cT.name] ?? '').trim();
+    if(!name) return;
+    const fullKey = fullClean(name);
+    const nnKey   = noNumKey(name);
+    if(!fullKey) return;
+
+    const data = {
+      code: String(r[cT.code] ?? '').trim(),
+      name,
+      price: toNum(r[cT.price]),
+      discount: toNum(r[cT.discount]),
+      qty: toNum(r[cT.qty])
+    };
+
+    if(!tibaByName[fullKey]) tibaByName[fullKey] = data;
+    if(nnKey && !tibaByNoNum[nnKey]) tibaByNoNum[nnKey] = data;
+  });
+
+  /* ============================================================
+     2) فهرس المجمع: الصنف → كود الفرع (مع مستويي مطابقة)
+     ============================================================ */
+  const branchByName  = {};   // مفتاح تام
+  const branchByNoNum = {};   // مفتاح بدون أرقام
+
+  colRows.forEach(r=>{
+    const name = String(r[cG.name] ?? '').trim();
+    if(!name) return;
+    const code = String(r[cG.code] ?? '').trim();
+    if(!code) return;
+
+    const fullKey = fullClean(name);
+    const nnKey   = noNumKey(name);
+    if(!fullKey) return;
+
+    if(!branchByName[fullKey]) branchByName[fullKey] = code;
+    if(nnKey && !branchByNoNum[nnKey]) branchByNoNum[nnKey] = code;
+  });
+
+  console.log(`🔎 فهرس طيبة كير: ${Object.keys(tibaByName).length} (بدون أرقام: ${Object.keys(tibaByNoNum).length})`);
+  console.log(`🔎 فهرس المجمع: ${Object.keys(branchByName).length} (بدون أرقام: ${Object.keys(branchByNoNum).length})`);
+
+  /* ============================================================
+     3) البحث المتسامح: يجرّب التام ثم بدون أرقام
+     ============================================================ */
+  const findIn = (mapFull, mapNoNum, name)=>{
+    const fullKey = fullClean(name);
+    if(fullKey && mapFull[fullKey]) return mapFull[fullKey];
+    const nnKey = noNumKey(name);
+    if(nnKey && mapNoNum[nnKey]) return mapNoNum[nnKey];
+    return null;
+  };
+
+  /* ============================================================
+     4) بناء النتيجة
+     ============================================================ */
+  const usedTibaItems = new Set();
+  const result = [];
+
+  let filledBranch = 0;    // عدد الأصناف التي كانت فارغة وتم ملؤها
+  let stillEmpty  = 0;     // عدد الأصناف التي بقيت فارغة
+  let alreadyHad  = 0;     // عدد الأصناف التي كان لها كود أصلاً
+
+  // تشخيص
+  const linkWithoutBranch = linkRows.filter(r => !String(r[cL.branchCode] ?? '').trim());
+  console.log(`📊 الملف الأول: ${linkRows.length} صف | بدون كود فرع: ${linkWithoutBranch.length}`);
+
+  linkRows.forEach(r=>{
+    let tibaCode = String(r[cL.tibaCode] ?? '').trim();
+    const branch0 = String(r[cL.branchCode] ?? '').trim();
+    const name    = String(r[cL.name] ?? '').trim();
+    let price     = toNum(r[cL.price]);
+    let discount  = toNum(r[cL.discount]);
+    let qty       = toNum(r[cL.qty]);
+
+    // ===== المرحلة 1: تحديث كود طيبة كير من ملف طيبة كير =====
+    const t = findIn(tibaByName, tibaByNoNum, name);
+    if(t){
+      const tKey = fullClean(name);
+      if(tKey) usedTibaItems.add(tKey);
+      const tNoNum = noNumKey(name);
+      if(tNoNum) usedTibaItems.add(tNoNum);
+
+      if(!tibaCode && t.code) tibaCode = t.code;
+      if(!price)    price    = t.price;
+      if(!discount) discount = t.discount;
+      if(!qty)      qty      = t.qty;
+    }
+
+    // ===== المرحلة 2: كود الفرع — فقط إذا كان فارغاً =====
+    let branch = branch0;
+    if(!branch){                          // ← الشرط المطلوب: فقط عند الفراغ
+      const b = findIn(branchByName, branchByNoNum, name);
+      if(b){
+        branch = b;
+        filledBranch++;
+      } else {
+        stillEmpty++;
+      }
+    } else {
+      alreadyHad++;
+    }
+
+    result.push({ tibaCode, branchCode: branch, name, price, discount, qty });
+  });
+
+  // ===== إضافة أصناف موجودة في ملف طيبة كير وغير موجودة في الأول =====
+  tibaRows.forEach(r=>{
+    const name = String(r[cT.name] ?? '').trim();
+    if(!name) return;
+    const fullKey = fullClean(name);
+    const nnKey   = noNumKey(name);
+    if((!fullKey || usedTibaItems.has(fullKey)) || (nnKey && usedTibaItems.has(nnKey))) return;
+    if(fullKey) usedTibaItems.add(fullKey);
+    if(nnKey)   usedTibaItems.add(nnKey);
+
+    // جلب كود الفرع لهذا الصنف أيضاً إن وُجد
+    const b = findIn(branchByName, branchByNoNum, name);
+
+    result.push({
+      tibaCode: String(r[cT.code] ?? '').trim(),
+      branchCode: b || '',
+      name,
+      price: toNum(r[cT.price]),
+      discount: toNum(r[cT.discount]),
+      qty: toNum(r[cT.qty])
+    });
+  });
+
+  console.log(`✅ كود فرع تم جلبه من المجمع: ${filledBranch}`);
+  console.log(`✅ كان له كود فرع أصلاً: ${alreadyHad}`);
+  console.log(`⚠️ بقي فارغاً (غير موجود في المجمع): ${stillEmpty}`);
+
+  const duration = ((performance.now()-startTime)/1000).toFixed(2);
+  console.log(`✅ مطابقة طيبة كير: ${result.length} صف | ⏱️ ${duration}s`);
+
+  return {
+    rows: result,
+    total: result.length,
+    stats: { filledBranch, alreadyHad, stillEmpty }
+  };
+},
+
+/* ============================================================
+   T-2) سحب طيبة كير — 4 ملفات (الطلبات اختياري)
+   الملف 1 (الربط):     [كود طيبة][كود الفرع][الصنف][السعر][الخصم][الكمية]
+   الملف 2 (طيبة كير):  [الكود][الصنف][الخصم][الكمية]
+   الملف 3 (المجمع):    [الكود][الصنف][ك مخزون][ك صافي بيع]
+   الملف 4 (الطلبات):   [الكود][الكمية][الصنف] — اختياري
+   
+   الناتج: كود طيبة | كود الفرع | الصنف | السعر | الخصم | الكمية |
+           ك مخزون | ك صافي بيع | ك الطلبات | إجمالي الكمية | المطلوب
+   ============================================================ */
+async runTaibaPull(fileLink, fileTaiba, fileCollector, fileOrders){
+  const startTime = performance.now();
+
+  const dL = await Excel.readFileAsArray(fileLink);
+  const dT = await Excel.readFileAsArray(fileTaiba);
+  const dG = await Excel.readFileAsArray(fileCollector);
+
+  const linkRows = dL.rows, linkHeaders = dL.headers;
+  const tibaRows = dT.rows, tibaHeaders = dT.headers;
+  const colRows  = dG.rows, colHeaders  = dG.headers;
+
+  if(linkHeaders.length < 6){
+    throw new Error(`❌ ملف الربط يجب أن يحتوي على 6 أعمدة: [كود طيبة، كود الفرع، الصنف، السعر، الخصم، الكمية]. الموجود: ${linkHeaders.length}`);
+  }
+  if(tibaHeaders.length < 4){
+    throw new Error(`❌ ملف طيبة كير يجب أن يحتوي على 4 أعمدة: [الكود، الصنف، الخصم، الكمية]. الموجود: ${tibaHeaders.length}`);
+  }
+  if(colHeaders.length < 4){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 4 أعمدة: [الكود، الصنف، ك مخزون، ك صافي بيع]. الموجود: ${colHeaders.length}`);
+  }
+
+  const cL = { tibaCode: linkHeaders[0], branchCode: linkHeaders[1], name: linkHeaders[2], price: linkHeaders[3], discount: linkHeaders[4], qty: linkHeaders[5] };
+  const cT = { code: tibaHeaders[0], name: tibaHeaders[1], discount: tibaHeaders[2], qty: tibaHeaders[3] };
+  const cG = { code: colHeaders[0], name: colHeaders[1], stock: colHeaders[2], netSale: colHeaders[3] };
+
+  // فهرس طيبة كير: الكود → {الصنف، الخصم، الكمية}
+  const tibaByCode = {};
+  tibaRows.forEach(r=>{
+    const code = String(r[cT.code] ?? '').trim();
+    if(!code) return;
+    const key = normalize(code);
+    if(!key || tibaByCode[key]) return;
+    tibaByCode[key] = {
+      name: String(r[cT.name] ?? '').trim(),
+      discount: toNum(r[cT.discount]),
+      qty: toNum(r[cT.qty])
+    };
+  });
+
+  // فهرس المجمع: الكود (= كود الفرع) → {الصنف، ك مخزون، ك صافي بيع}
+  const colByCode = {};
+  colRows.forEach(r=>{
+    const code = String(r[cG.code] ?? '').trim();
+    if(!code) return;
+    const key = normalize(code);
+    if(!key || colByCode[key]) return;
+    colByCode[key] = {
+      name: String(r[cG.name] ?? '').trim(),
+      stock: toNum(r[cG.stock]),
+      netSale: toNum(r[cG.netSale])
+    };
+  });
+
+  // فهرس الطلبات: الكود (= كود الفرع) → مجموع الكميات
+  const ordersByCode = {};
+  if(fileOrders){
+    const dO = await Excel.readFileAsArray(fileOrders);
+    const ordRows = dO.rows, ordHeaders = dO.headers;
+    if(ordHeaders.length >= 3){
+      const cO = { code: ordHeaders[0], qty: ordHeaders[1], name: ordHeaders[2] };
+      ordRows.forEach(r=>{
+        const code = String(r[cO.code] ?? '').trim();
+        if(!code) return;
+        const key = normalize(code);
+        if(!key) return;
+        ordersByCode[key] = (ordersByCode[key] || 0) + toNum(r[cO.qty]);
+      });
+    }
+  }
+
+  console.log(`🔎 طيبة: ${Object.keys(tibaByCode).length} | المجمع: ${Object.keys(colByCode).length} | الطلبات: ${Object.keys(ordersByCode).length}`);
+
+  const result = linkRows.map(r=>{
+    const tibaCode = String(r[cL.tibaCode] ?? '').trim();
+    const branch   = String(r[cL.branchCode] ?? '').trim();
+    const price    = toNum(r[cL.price]);
+
+    const tKey = normalize(tibaCode);
+    const bKey = normalize(branch);
+
+    const t = tibaByCode[tKey] || null;
+    const g = colByCode[bKey] || null;
+    const ordQty = ordersByCode[bKey] || 0;
+
+    const stock   = g ? g.stock   : 0;
+    const netSale = g ? g.netSale : 0;
+    const totalQty = stock + ordQty;
+    const required = netSale - totalQty;
+
+    return {
+      tibaCode,
+      branchCode: branch,
+      name: t ? t.name : String(r[cL.name] ?? '').trim(),
+      price,
+      discount: t ? t.discount : toNum(r[cL.discount]),
+      qty: t ? t.qty : toNum(r[cL.qty]),
+      stock,
+      netSale,
+      orders: ordQty,
+      totalQty,
+      required
+    };
+  });
+
+  result.sort((a,b) => b.required - a.required);
+
+  const duration = ((performance.now()-startTime)/1000).toFixed(2);
+  console.log(`✅ سحب طيبة كير: ${result.length} صف | ⏱️ ${duration}s`);
+
+  return { rows: result, total: result.length };
+},
 
   /* ============================================================
      اكتشاف أعمدة دقيق
