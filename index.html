@@ -9,6 +9,7 @@
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
 <link rel="stylesheet" href="css/style.css">
 <script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 </head>
 <body>
 
@@ -34,19 +35,20 @@
   <aside class="sidebar">
     <div class="sidebar-brand"><i class="fas fa-prescription-bottle-medical"></i><span>M.SH System</span></div>
     <nav id="sidebarNav">
-      <a href="#" data-page="home" class="active"><i class="fas fa-house"></i> الصفحة الرئيسية</a>
-      <a href="#" data-page="smart"><i class="fas fa-microchip"></i> سمارت فارما</a>
-      <a href="#" data-page="san"><i class="fas fa-capsules"></i> صن فارما</a>
-      <a href="#" data-page="taiba"><i class="fas fa-hospital"></i> طيبة القصاصين</a>
-      <a href="#" data-page="dawa"><i class="fas fa-pills"></i> الدواء فارما</a>
-      <a href="#" data-page="rawi"><i class="fas fa-mortar-pestle"></i> الراوي فارما</a>
-      <a href="#" data-page="admin"><i class="fas fa-user-plus"></i> إنشاء حساب جديد</a>
-      <a href="#" data-page="developer"><i class="fas fa-code"></i> Developer</a>
+        <a href="#" data-page="home" class="active"><i class="fas fa-house"></i> الصفحة الرئيسية</a>
+        <a href="#" data-page="smart"><i class="fas fa-microchip"></i> سمارت فارما</a>
+        <a href="#" data-page="san"><i class="fas fa-capsules"></i> صن فارما</a>
+        <a href="#" data-page="taiba"><i class="fas fa-hospital"></i> طيبة القصاصين</a>
+        <a href="#" data-page="dawa"><i class="fas fa-pills"></i> الدواء فارما</a>
+        <a href="#" data-page="rawi"><i class="fas fa-mortar-pestle"></i> الراوي فارما</a>
+        <a href="#" data-page="admin"><i class="fas fa-user-shield"></i> الاداره</a>
+        <a href="#" data-page="developer"><i class="fas fa-code"></i>Developer</a>
     </nav>
     <div class="sidebar-footer"><i class="fas fa-code"></i> Developer M.SH</div>
   </aside>
 
   <main class="main-content">
+    <div id="alertsBanner" class="hidden" style="padding:10px 20px"></div>
     <header class="topbar">
       <button id="menuToggle" class="menu-toggle"><i class="fas fa-bars"></i></button>
       <h2 id="pageTitle">الصفحة الرئيسية</h2>
@@ -110,5 +112,7 @@
 <script src="js/excel.js"></script>
 <script src="js/matching.js"></script>
 <script src="js/dashboard.js"></script>
+<script src="js/admin-panel.js"></script>
+<script src="js/developer-panel.js"></script>
 </body>
 </html>
