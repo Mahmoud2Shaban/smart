@@ -1242,6 +1242,96 @@ async runTaibaPull(fileLink, fileTaiba, fileCollector, fileOrders){
   return { rows: result, total: result.length };
 },
 
+
+  /* ============================================================
+   runDiscountDiff — فرق الخصومات بين ملفين
+   الملف 1 (الفرع):  [الصنف] [المورد] [الكاتب] [الخصم]
+   الملف 2 (المرجع): [الصنف] [المورد] [الكاتب] [الخصم]
+   الربط: الصنف
+   الناتج: صنف الفرع | مورد الفرع | كاتب الفرع | خصم الفرع |
+           خصم | الفرق | الصنف | المورد | الكاتب
+   ============================================================ */
+async runDiscountDiff(fileBranch, fileRef){
+  const startTime = performance.now();
+
+  const d1 = await Excel.readFileAsArray(fileBranch);
+  const d2 = await Excel.readFileAsArray(fileRef);
+
+  const branchRows = d1.rows, branchHeaders = d1.headers;
+  const refRows    = d2.rows, refHeaders    = d2.headers;
+
+  if(branchHeaders.length < 4){
+    throw new Error(`❌ ملف الفرع يجب أن يحتوي على 4 أعمدة: [الصنف، المورد، الكاتب، الخصم]. الموجود: ${branchHeaders.length}`);
+  }
+  if(refHeaders.length < 4){
+    throw new Error(`❌ الملف المرجعي يجب أن يحتوي على 4 أعمدة: [الصنف، المورد، الكاتب، الخصم]. الموجود: ${refHeaders.length}`);
+  }
+
+  const cB = { name: branchHeaders[0], supplier: branchHeaders[1], writer: branchHeaders[2], discount: branchHeaders[3] };
+  const cR = { name: refHeaders[0],    supplier: refHeaders[1],    writer: refHeaders[2],    discount: refHeaders[3] };
+
+  // فهرس الملف المرجعي: الصنف → بيانات
+  const refByName = {};
+  refRows.forEach(r=>{
+    const name = String(r[cR.name] ?? '').trim();
+    if(!name) return;
+    const key = normalize(name);
+    if(!key || refByName[key]) return;
+    refByName[key] = {
+      name,
+      supplier: String(r[cR.supplier] ?? '').trim(),
+      writer:   String(r[cR.writer] ?? '').trim(),
+      discount: toNum(r[cR.discount])
+    };
+  });
+
+  console.log(`🔎 فهرس الملف المرجعي: ${Object.keys(refByName).length} صنف فريد`);
+  console.log(`📊 صفوف ملف الفرع: ${branchRows.length}`);
+
+  let matched = 0;
+  const result = branchRows.map(r=>{
+    const name     = String(r[cB.name] ?? '').trim();
+    const supplier = String(r[cB.supplier] ?? '').trim();
+    const writer   = String(r[cB.writer] ?? '').trim();
+    const discount = toNum(r[cB.discount]);
+
+    const ref = refByName[normalize(name)] || null;
+    if(ref) matched++;
+
+    const diff = ref ? (ref.discount - discount) : null;
+
+    return {
+      branchName: name,
+      branchSupplier: supplier,
+      branchWriter: writer,
+      branchDiscount: discount,
+      refDiscount: ref ? ref.discount : null,
+      diff,
+      refName: ref ? ref.name : '',
+      refSupplier: ref ? ref.supplier : '',
+      refWriter: ref ? ref.writer : '',
+      matched: !!ref
+    };
+  });
+
+  // ترتيب تنازلي حسب الفرق (الأكبر أولاً) — غير المطابق في الآخر
+  result.sort((a, b) => {
+    if(a.diff === null && b.diff === null) return 0;
+    if(a.diff === null) return 1;
+    if(b.diff === null) return -1;
+    return b.diff - a.diff;
+  });
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ فرق الخصومات: ${result.length} صف | مطابق: ${matched} | ⏱️ ${duration}s`);
+
+  return { rows: result, total: result.length, matched };
+},
+
+
+
+
+
   /* ============================================================
      اكتشاف أعمدة دقيق
      ============================================================ */
