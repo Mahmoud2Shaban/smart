@@ -1,43 +1,53 @@
 const Dashboard = {
 
-  renderBranchPage(branchKey){
-    const container = document.getElementById('page-branch');
-    container.classList.remove('hidden');
-    container.classList.add('active');
-    document.getElementById('page-home').classList.add('hidden');
-    document.getElementById('page-admin').classList.add('hidden');
-
-    const b = BRANCHES[branchKey] || { name: branchKey, icon: 'fa-store' };
-    const isTaiba = branchKey === 'taiba';
-
-    container.innerHTML = `
-      <div class="branch-header">
-        <h1><i class="fas ${b.icon}"></i> ${b.name}</h1>
-        <p><i class="fas fa-circle-info"></i> لوحة إدارة ومتابعة العمليات للفرع</p>
-      </div>
-      <div class="sub-tabs" id="branchTabs">
-        <button class="active" data-view="branch-home"><i class="fas fa-house"></i> الرئيسية</button>
-        <button data-view="items-match"><i class="fas fa-table-cells-large"></i> مطابقة الأصناف</button>
-        ${isTaiba ? '' : `
-        <button data-view="whole-diff"><i class="fas fa-people-arrows"></i> فرق الجملة</button>
-        <button data-view="fax-diff"><i class="fas fa-receipt"></i> فرق الفاكسات</button>
-        <button data-view="fax-filter"><i class="fas fa-filter"></i> مصفر الفاكسات</button>
-        <button data-view="general-filter"><i class="fas fa-layer-group"></i> المصفر</button>
-        <button data-view="over-stock"><i class="fas fa-boxes-packing"></i> أوفر استوك</button>
-        <button data-view="taiba-match"><i class="fas fa-link"></i> مطابق طيبة كير</button>`}
-      </div>
-      <div id="branchView"></div>
-    `;
-
-    container.querySelectorAll('#branchTabs button').forEach(btn=>{
-      btn.onclick = ()=>{
-        container.querySelectorAll('#branchTabs button').forEach(x=>x.classList.remove('active'));
-        btn.classList.add('active');
-        this.renderBranchView(branchKey, btn.dataset.view);
-      };
-    });
-    this.renderBranchView(branchKey, 'branch-home');
+  // ✅ دالة مساعدة للتحقق من الصلاحية
+  _check(perm, msg){
+    if(!Permissions.has(App.currentUser, perm)){
+      showToast(`⛔ ${msg || ('لا تملك صلاحية: ' + (PERM_NAMES_AR[perm] || perm))}`, 'error');
+      return false;
+    }
+    return true;
   },
+
+  renderBranchPage(branchKey){
+  const container = document.getElementById('page-branch');
+  container.classList.remove('hidden');
+  container.classList.add('active');
+  document.getElementById('page-home').classList.add('hidden');
+  document.getElementById('page-admin').classList.add('hidden');
+
+  const b = BRANCHES[branchKey] || { name: branchKey, icon: 'fa-store' };
+  const isTaiba = branchKey === 'taiba';
+  const u = App.currentUser;
+  const can = (perm)=> Permissions.has(u, perm);
+
+  container.innerHTML = `
+    <div class="branch-header">
+      <h1><i class="fas ${b.icon}"></i> ${b.name}</h1>
+      <p><i class="fas fa-circle-info"></i> لوحة إدارة ومتابعة العمليات للفرع</p>
+    </div>
+    <div class="sub-tabs" id="branchTabs">
+      <button class="active" data-view="branch-home"><i class="fas fa-house"></i> الرئيسية</button>
+      ${can('view_items_match') ? `<button data-view="items-match"><i class="fas fa-table-cells-large"></i> مطابقة الأصناف</button>` : ''}
+      ${!isTaiba && can('view_whole_diff') ? `<button data-view="whole-diff"><i class="fas fa-people-arrows"></i> فرق الجملة</button>` : ''}
+      ${!isTaiba && can('view_fax_diff') ? `<button data-view="fax-diff"><i class="fas fa-receipt"></i> فرق الفاكسات</button>` : ''}
+      ${!isTaiba && can('view_fax_filter') ? `<button data-view="fax-filter"><i class="fas fa-filter"></i> مصفر الفاكسات</button>` : ''}
+      ${!isTaiba && can('view_general_filter') ? `<button data-view="general-filter"><i class="fas fa-layer-group"></i> المصفر</button>` : ''}
+      ${!isTaiba && can('view_over_stock') ? `<button data-view="over-stock"><i class="fas fa-boxes-packing"></i> أوفر استوك</button>` : ''}
+      ${!isTaiba && can('view_taiba_match') ? `<button data-view="taiba-match"><i class="fas fa-link"></i> مطابق طيبة كير</button>` : ''}
+    </div>
+    <div id="branchView"></div>
+  `;
+
+  container.querySelectorAll('#branchTabs button').forEach(btn=>{
+    btn.onclick = ()=>{
+      container.querySelectorAll('#branchTabs button').forEach(x=>x.classList.remove('active'));
+      btn.classList.add('active');
+      this.renderBranchView(branchKey, btn.dataset.view);
+    };
+  });
+  this.renderBranchView(branchKey, 'branch-home');
+},
 
   renderBranchView(branchKey, view){
     const el = document.getElementById('branchView');
@@ -67,6 +77,7 @@ if(view === 'items-match'){
       <div class="sub-tabs" id="matchModeTabs" style="margin-bottom:15px">
         <button class="active" data-mode="all-stores"><i class="fas fa-warehouse"></i> رفع جميع المخازن</button>
         <button data-mode="one-store"><i class="fas fa-link"></i> ربط المجمع</button>
+        <button data-mode="discount-diff"><i class="fas fa-percent"></i> فرق الخصومات</button>
       </div>
       <div id="matchContent"></div>
     </div>`;
@@ -94,7 +105,8 @@ if(view === 'items-match'){
 
   const renderMode = ()=>{
     if(currentMode === 'all-stores') renderAllStoresMode();
-    else renderOneStoreMode();
+    else if(currentMode === 'one-store') renderOneStoreMode();
+    else if(currentMode === 'discount-diff') renderDiscountDiffMode();
   };
 
   /* ============ وضع 1: رفع جميع المخازن ============ */
@@ -505,6 +517,188 @@ const renderOneStoreMode = ()=>{
 };
 
   renderMode();
+
+
+  /* ============ وضع 3: فرق الخصومات ============ */
+const renderDiscountDiffMode = ()=>{
+  content.innerHTML = `
+    <div class="card" style="background:#f8fafc">
+      <h3><i class="fas fa-percent"></i> فرق الخصومات</h3>
+      <p style="color:var(--muted);margin-bottom:15px">
+        <i class="fas fa-info-circle"></i> ارفع ملفين — كل ملف 4 أعمدة: [الصنف، المورد، الكاتب، الخصم]
+      </p>
+
+      ${this.uploadZone('zoneDDBranch','الملف 1: الفرع (الصنف، المورد، الكاتب، الخصم)', null, 'fa-store')}
+      ${this.uploadZone('zoneDDRef',   'الملف 2: المرجع (الصنف، المورد، الكاتب، الخصم)', null, 'fa-database')}
+
+      <div class="action-row">
+        <button class="btn-primary" id="btnRunDD"><i class="fas fa-play"></i> فرق الخصومات</button>
+        <button class="btn-ghost" id="btnClearDD"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="searchDD" placeholder="🔍 بحث بالصنف أو المورد أو الكاتب...">
+        <select id="filterDD">
+          <option value="desc">⬇️ الفرق (الأكبر → الأصغر)</option>
+          <option value="asc">⬆️ الفرق (الأصغر → الأكبر)</option>
+          <option value="all">📋 الكل (بدون ترتيب)</option>
+        </select>
+        <button class="btn-primary" id="exportDD" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+      </div>
+
+      <div id="ddResults"></div>
+    </div>`;
+
+  this.wireUploadZones(['zoneDDBranch','zoneDDRef']);
+  let baseRows = [];
+
+  const render = ()=>{
+    const q = normalize(document.getElementById('searchDD').value);
+    const sort = document.getElementById('filterDD').value;
+
+    let rows = baseRows.filter(r =>
+      !q || normalize(r.branchName).includes(q) ||
+      normalize(r.branchSupplier).includes(q) ||
+      normalize(r.branchWriter).includes(q) ||
+      normalize(r.refName).includes(q) ||
+      normalize(r.refSupplier).includes(q) ||
+      normalize(r.refWriter).includes(q)
+    );
+
+    if(sort === 'desc')      rows = [...rows].sort((a,b)=> (b.diff ?? -Infinity) - (a.diff ?? -Infinity));
+    else if(sort === 'asc')  rows = [...rows].sort((a,b)=> (a.diff ?? Infinity) - (b.diff ?? Infinity));
+
+    const total = baseRows.length;
+    const matched = baseRows.filter(r=>r.matched).length;
+    const unmatched = total - matched;
+    const positive = baseRows.filter(r=>r.diff != null && r.diff > 0).length;
+    const negative = baseRows.filter(r=>r.diff != null && r.diff < 0).length;
+
+    if(!rows.length){
+      document.getElementById('ddResults').innerHTML = `
+        <div style="text-align:center;padding:40px;color:var(--muted)">
+          <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+          <p>${baseRows.length ? 'لا توجد نتائج' : 'ارفع الملفين واضغط "فرق الخصومات"'}</p>
+        </div>`;
+      return;
+    }
+
+    let tableRows = '';
+    rows.forEach((r,i)=>{
+      let diffVal = '_____', diffClass = '', diffIcon = 'fa-minus';
+      if(r.diff != null){
+        diffVal = r.diff;
+        if(r.diff > 0){ diffClass = 'badge-match'; diffIcon = 'fa-arrow-trend-up'; }
+        else if(r.diff < 0){ diffClass = 'badge-miss'; diffIcon = 'fa-arrow-trend-down'; }
+        else { diffIcon = 'fa-equals'; }
+      }
+
+      tableRows += `<tr>
+        <td>${i+1}</td>
+        <td>${r.branchName || ''}</td>
+        <td>${r.branchSupplier || '—'}</td>
+        <td>${r.branchWriter || '—'}</td>
+        <td>${r.branchDiscount ?? 0}</td>
+        <td>${r.refDiscount != null ? r.refDiscount : '_____'}</td>
+        <td><span class="${diffClass}" style="min-width:80px;justify-content:center;display:inline-flex;align-items:center;gap:4px"><i class="fas ${diffIcon}"></i> ${diffVal}</span></td>
+        <td>${r.refName || '_____'}</td>
+        <td>${r.refSupplier || '_____'}</td>
+        <td>${r.refWriter || '_____'}</td>
+      </tr>`;
+    });
+
+    document.getElementById('ddResults').innerHTML = `
+      <div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+        <div class="stat-card"><i class="fas fa-circle-check" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${matched}</div><div class="stat-label">مطابق</div></div>
+        <div class="stat-card"><i class="fas fa-circle-xmark" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${unmatched}</div><div class="stat-label">غير موجود</div></div>
+        <div class="stat-card"><i class="fas fa-arrow-trend-up" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${positive}</div><div class="stat-label">فرق موجب</div></div>
+        <div class="stat-card"><i class="fas fa-arrow-trend-down" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${negative}</div><div class="stat-label">فرق سالب</div></div>
+      </div>
+      <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
+      <div class="table-wrap" style="max-height:70vh;overflow:auto">
+        <table>
+          <thead><tr>
+            <th>#</th>
+            <th>صنف الفرع</th>
+            <th>مورد الفرع</th>
+            <th>كاتب الفرع</th>
+            <th>خصم الفرع</th>
+            <th>الخصم</th>
+            <th>الفرق</th>
+            <th>الصنف</th>
+            <th>المورد</th>
+            <th>الكاتب</th>
+          </tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>`;
+  };
+
+  document.getElementById('searchDD').oninput = render;
+  document.getElementById('filterDD').onchange = render;
+
+  document.getElementById('btnRunDD').onclick = async ()=>{
+    if(!this._check('upload_files')) return;
+    const btn = document.getElementById('btnRunDD');
+    const z1 = document.getElementById('zoneDDBranch');
+    const z2 = document.getElementById('zoneDDRef');
+
+    if(!z1._file){ showToast('❌ ملف الفرع غير صالح','error'); z1.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(!z2._file){ showToast('❌ الملف المرجعي غير صالح','error'); z2.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+
+    setLoading(btn, true);
+    try{
+      const res = await Matching.runDiscountDiff(z1._file, z2._file);
+      baseRows = res.rows;
+      Permissions.log('discount_diff', {system: 'items_match', total: res.total});
+      render();
+      showToast(`تم حساب فرق الخصومات: ${res.total} صنف (مطابق ${res.matched})`, 'success');
+    }catch(err){
+      console.error('❌ خطأ:', err);
+      showToast(err.message || 'حدث خطأ','error');
+    }
+    setLoading(btn, false);
+  };
+
+  document.getElementById('btnClearDD').onclick = async ()=>{
+    if(!this._check('clear_data')) return;
+    if(await confirmModal('حذف','حذف بيانات فرق الخصومات؟')){
+      baseRows = [];
+      document.getElementById('ddResults').innerHTML = '';
+      Excel.resetAllZones();
+      showToast('تم الحذف','success');
+    }
+  };
+
+  document.getElementById('exportDD').onclick = ()=>{
+    if(!this._check('export_excel')) return;
+    if(!baseRows.length){ showToast('لا توجد بيانات','error'); return; }
+
+    const sort = document.getElementById('filterDD').value;
+    let rows = [...baseRows];
+    if(sort === 'desc')      rows.sort((a,b)=> (b.diff ?? -Infinity) - (a.diff ?? -Infinity));
+    else if(sort === 'asc')  rows.sort((a,b)=> (a.diff ?? Infinity) - (b.diff ?? Infinity));
+
+    const out = rows.map(r=>({
+      'صنف الفرع': r.branchName || '',
+      'مورد الفرع': r.branchSupplier || '',
+      'كاتب الفرع': r.branchWriter || '',
+      'خصم الفرع': r.branchDiscount ?? '',
+      'الخصم': r.refDiscount != null ? r.refDiscount : '_____',
+      'الفرق': r.diff != null ? r.diff : '_____',
+      'الصنف': r.refName || '_____',
+      'المورد': r.refSupplier || '_____',
+      'الكاتب': r.refWriter || '_____'
+    }));
+
+    Excel.download(out, 'فرق_الخصومات.xlsx', 'فرق الخصومات');
+  };
+
+  render();
+};
+
+
   return;
 }
 
