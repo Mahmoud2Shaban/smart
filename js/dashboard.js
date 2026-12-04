@@ -78,6 +78,7 @@ if(view === 'items-match'){
         <button class="active" data-mode="all-stores"><i class="fas fa-warehouse"></i> رفع جميع المخازن</button>
         <button data-mode="one-store"><i class="fas fa-link"></i> ربط المجمع</button>
         <button data-mode="discount-diff"><i class="fas fa-percent"></i> فرق الخصومات</button>
+        <button data-mode="min-stock"><i class="fas fa-boxes-stacked"></i> الحد الأدنى</button>
       </div>
       <div id="matchContent"></div>
     </div>`;
@@ -107,6 +108,7 @@ if(view === 'items-match'){
     if(currentMode === 'all-stores') renderAllStoresMode();
     else if(currentMode === 'one-store') renderOneStoreMode();
     else if(currentMode === 'discount-diff') renderDiscountDiffMode();
+    else if(currentMode === 'min-stock') renderMinStockMode();
   };
 
   /* ============ وضع 1: رفع جميع المخازن ============ */
@@ -133,8 +135,8 @@ if(view === 'items-match'){
         <div class="toolbar">
           <input type="text" id="searchAllStores" placeholder="🔍 بحث بالصنف أو المخزن...">
           <select id="sortAllStores">
-            <option value="desc">⬇️ أعلى خصم (تنازلي)</option>
-            <option value="asc">⬆️ أعلى خصم (تصاعدي)</option>
+            <option value="desc"> أعلى خصم (تنازلي)</option>
+            <option value="asc"> أعلى خصم (تصاعدي)</option>
             <option value="all">بدون ترتيب</option>
           </select>
           <select id="filterRepeat">
@@ -231,7 +233,7 @@ if(view === 'items-match'){
 
     document.getElementById('btnRunAllStores').onclick = async ()=>{
       const btn = document.getElementById('btnRunAllStores');
-      if(!allStoresFiles.length){ showToast('❌ ارفع ملفات المخازن أولاً','error'); return; }
+      if(!allStoresFiles.length){ showToast(' ارفع ملفات المخازن أولاً','error'); return; }
       setLoading(btn, true);
       try{
         const res = await Matching.runItemsMatchAllStores(allStoresFiles);
@@ -303,8 +305,8 @@ const renderOneStoreMode = ()=>{
       <div class="toolbar">
         <input type="text" id="searchCombine" placeholder="🔍 بحث بالصنف أو الكود...">
         <select id="sortCombine">
-          <option value="desc">⬇️ المطلوب (تنازلي)</option>
-          <option value="asc">⬆️ المطلوب (تصاعدي)</option>
+          <option value="desc"> المطلوب (تنازلي)</option>
+          <option value="asc"> المطلوب (تصاعدي)</option>
           <option value="all">بدون ترتيب</option>
         </select>
         <select id="filterRepeatCombine">
@@ -699,6 +701,201 @@ const renderDiscountDiffMode = ()=>{
 };
 
 
+/* ============ وضع 4: الحد الأدنى ============ */
+const renderMinStockMode = ()=>{
+  content.innerHTML = `
+    <div class="card" style="background:#f8fafc">
+      <h3><i class="fas fa-boxes-stacked"></i> الحد الأدنى للمخزون</h3>
+      <p style="color:var(--muted);margin-bottom:15px">
+        <i class="fas fa-info-circle"></i> ارفع ملف Excel (4 أعمدة: الكود، الصنف، ك مخزون، ك بيع)
+      </p>
+
+      ${this.uploadZone('zoneMSFile','ملف الحد الأدنى (الكود، الصنف، ك مخزون، ك بيع)', null, 'fa-file-excel')}
+
+      <!-- ✅ مربعان للمدد -->
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:15px;margin-top:15px">
+        <div>
+          <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:#0f766e">
+            <i class="fas fa-calendar-days"></i> مدة البيع المرفوعة (أيام)
+          </label>
+          <input type="number" id="msSaleDays" placeholder="مثال: 30" min="1" step="1"
+            style="width:100%;padding:10px;border:2px solid #e2e8f0;border-radius:10px" value="30">
+          <small style="color:#64748b;font-size:11px">المدة التي تم فيها حساب ك بيع</small>
+        </div>
+        <div>
+          <label style="display:block;font-size:13px;font-weight:600;margin-bottom:6px;color:#f59e0b">
+            <i class="fas fa-hourglass-half"></i> مدة الحد الأدنى المطلوبة (أيام)
+          </label>
+          <input type="number" id="msMinDays" placeholder="مثال: 7" min="1" step="1"
+            style="width:100%;padding:10px;border:2px solid #e2e8f0;border-radius:10px" value="7">
+          <small style="color:#64748b;font-size:11px">عدد أيام التغطية المطلوبة</small>
+        </div>
+      </div>
+
+      <div class="action-row" style="margin-top:15px">
+        <button class="btn-primary" id="btnRunMS"><i class="fas fa-calculator"></i> الحد الأدنى</button>
+        <button class="btn-ghost" id="btnClearMS"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="searchMS" placeholder="🔍 بحث بالصنف أو الكود...">
+        <select id="filterMS">
+          <option value="all">كل التحليلات</option>
+          <option value="يحتاج طلب">يحتاج طلب</option>
+          <option value="وصل للحد الأدنى">وصل للحد الأدنى</option>
+          <option value="متوفر">متوفر</option>
+        </select>
+        <button class="btn-primary" id="exportMS" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+      </div>
+
+      <div id="msResults"></div>
+    </div>`;
+
+  this.wireUploadZones(['zoneMSFile']);
+  let baseRows = [];
+
+  const render = ()=>{
+    const q = normalize(document.getElementById('searchMS').value);
+    const filter = document.getElementById('filterMS').value;
+
+    let rows = baseRows.filter(r =>
+      !q || normalize(r.code).includes(q) || normalize(r.name).includes(q)
+    );
+
+    if(filter !== 'all') rows = rows.filter(r => r.analysis === filter);
+
+    const total = baseRows.length;
+    const needOrder = baseRows.filter(r=>r.analysis === 'يحتاج طلب').length;
+    const atLimit   = baseRows.filter(r=>r.analysis === 'وصل للحد الأدنى').length;
+    const available = baseRows.filter(r=>r.analysis === 'متوفر').length;
+
+    if(!rows.length){
+      document.getElementById('msResults').innerHTML = `
+        <div style="text-align:center;padding:40px;color:var(--muted)">
+          <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+          <p>${baseRows.length ? 'لا توجد نتائج' : 'ارفع الملف وأدخل المدد واضغط "الحد الأدنى"'}</p>
+        </div>`;
+      return;
+    }
+
+    let tableRows = '';
+    rows.forEach((r,i)=>{
+      let analysisClass = '';
+      if(r.analysis === 'يحتاج طلب') analysisClass = 'badge-miss';
+      else if(r.analysis === 'وصل للحد الأدنى') analysisClass = 'badge-warn';
+      else if(r.analysis === 'متوفر') analysisClass = 'badge-match';
+
+      const reachVal = (r.reachQty !== undefined && r.reachQty !== null) ? r.reachQty : Math.max(0, (r.minStock || 0) - (r.stock || 0));
+      const reachColor = reachVal > 0 ? '#dc2626' : '#16a34a';
+
+      tableRows += `<tr>
+        <td>${i+1}</td>
+        <td>${r.code || ''}</td>
+        <td>${r.name || ''}</td>
+        <td>${r.stock ?? 0}</td>
+        <td>${r.sale ?? 0}</td>
+        <td>${r.dailyAvg ?? 0}</td>
+        <td>${r.minStock ?? 0}</td>
+        <td><b style="color:${reachColor}">${reachVal}</b></td>
+        <td><span class="${analysisClass}" style="min-width:100px;justify-content:center;display:inline-flex;align-items:center;gap:4px">${r.analysis}</span></td>
+      </tr>`;
+    });
+
+    document.getElementById('msResults').innerHTML = `
+      <div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+        <div class="stat-card"><i class="fas fa-circle-exclamation" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${needOrder}</div><div class="stat-label">يحتاج طلب</div></div>
+        <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${atLimit}</div><div class="stat-label">وصل للحد الأدنى</div></div>
+        <div class="stat-card"><i class="fas fa-circle-check" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${available}</div><div class="stat-label">متوفر</div></div>
+      </div>
+      <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
+      <div class="table-wrap" style="max-height:70vh;overflow:auto">
+        <table>
+          <thead><tr>
+            <th>#</th>
+            <th>الكود</th>
+            <th>الصنف</th>
+            <th>ك مخزون</th>
+            <th>ك بيع</th>
+            <th>متوسط البيع اليومي</th>
+            <th>الحد الأدنى</th>
+            <th>الوصول للكمية</th>
+            <th>التحليل</th>
+          </tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>`;
+  };
+
+  document.getElementById('searchMS').oninput = render;
+  document.getElementById('filterMS').onchange = render;
+
+  document.getElementById('btnRunMS').onclick = async ()=>{
+    if(!this._check('upload_files')) return;
+    const btn = document.getElementById('btnRunMS');
+    const z = document.getElementById('zoneMSFile');
+    const saleDays = Number(document.getElementById('msSaleDays').value);
+    const minDays  = Number(document.getElementById('msMinDays').value);
+
+    if(!z._file){ showToast('❌ ارفع ملف الحد الأدنى','error'); z.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(!saleDays || saleDays <= 0){ showToast('❌ أدخل مدة البيع','error'); return; }
+    if(!minDays  || minDays  <= 0){ showToast('❌ أدخل مدة الحد الأدنى','error'); return; }
+
+    setLoading(btn, true);
+    try{
+      const res = await Matching.runMinStock(z._file, saleDays, minDays);
+      baseRows = res.rows;
+      console.log('🔍 أول صف:', baseRows[0]);
+      Permissions.log('min_stock', {system: 'items_match', total: res.total, saleDays, minDays});
+      render();
+      showToast(`تم الحساب: ${res.total} صنف (بيع ${saleDays} يوم / حد أدنى ${minDays} يوم)`, 'success');
+    }catch(err){
+      console.error('❌ خطأ:', err);
+      showToast(err.message || 'حدث خطأ','error');
+    }
+    setLoading(btn, false);
+  };
+
+  document.getElementById('btnClearMS').onclick = async ()=>{
+    if(!this._check('clear_data')) return;
+    if(await confirmModal('حذف','حذف بيانات الحد الأدنى؟')){
+      baseRows = [];
+      document.getElementById('msResults').innerHTML = '';
+      document.getElementById('msSaleDays').value = 30;
+      document.getElementById('msMinDays').value = 7;
+      Excel.resetAllZones();
+      showToast('تم الحذف','success');
+    }
+  };
+
+  document.getElementById('exportMS').onclick = ()=>{
+    if(!this._check('export_excel')) return;
+    if(!baseRows.length){ showToast('لا توجد بيانات','error'); return; }
+
+    const q = normalize(document.getElementById('searchMS').value);
+    const filter = document.getElementById('filterMS').value;
+    let rows = baseRows.filter(r =>
+      !q || normalize(r.code).includes(q) || normalize(r.name).includes(q)
+    );
+    if(filter !== 'all') rows = rows.filter(r => r.analysis === filter);
+
+    const out = rows.map(r=>({
+      'الكود': r.code || '',
+      'الصنف': r.name || '',
+      'ك مخزون': r.stock ?? 0,
+      'ك بيع': r.sale ?? 0,
+      'متوسط البيع اليومي': r.dailyAvg ?? 0,
+      'الحد الأدنى': r.minStock ?? 0,
+      'الوصول للكمية': r.reachQty ?? 0,
+      'التحليل': r.analysis || ''
+    }));
+
+    Excel.download(out, 'الحد_الأدنى.xlsx', 'الحد الأدنى');
+  };
+
+  render();
+};
+
 
 
 
@@ -761,41 +958,51 @@ const renderDiscountDiffMode = ()=>{
           return;
         }
 
-        let tableRows = '';
-        rows.forEach((r, i)=>{
-          const diffVal = (typeof r.diff === 'number') ? r.diff : 0;
-          let diffClass = '', diffIcon = 'fa-equals';
-          if(diffVal > 0){ diffClass = 'badge-match'; diffIcon = 'fa-arrow-trend-up'; }
-          else if(diffVal < 0){ diffClass = 'badge-miss'; diffIcon = 'fa-arrow-trend-down'; }
+            let tableRows = '';
+              rows.forEach((r,i)=>{
+                let analysisClass = '';
+                if(r.analysis === 'يحتاج طلب') analysisClass = 'badge-miss';
+                else if(r.analysis === 'وصل للحد الأدنى') analysisClass = 'badge-warn';
+                else if(r.analysis === 'متوفر') analysisClass = 'badge-match';
 
-          tableRows += `<tr>
-            <td>${i+1}</td>
-            <td>${r.taibaCode || ''}</td>
-            <td>${r.branchCode || ''}</td>
-            <td>${r.name || ''}</td>
-            <td>${r.discount ?? ''}</td>
-            <td>${r.supplier || '—'}</td>
-            <td>${r.wholeDiscount ?? ''}</td>
-            <td>${r.wholeName || '—'}</td>
-            <td><span class="${diffClass}" style="min-width:80px;justify-content:center;display:inline-flex;align-items:center;gap:4px"><i class="fas ${diffIcon}"></i> ${diffVal}</span></td>
-          </tr>`;
-        });
+                // ✅ تمييز لوني لعمود الوصول للكمية
+                const reachColor = r.reachQty > 0 ? '#dc2626' : '#16a34a';
 
-        document.getElementById('wholeResults').innerHTML = `
-          <div class="stats-grid" style="margin:15px 0;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-            <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
-            <div class="stat-card"><i class="fas fa-arrow-trend-up" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${positive}</div><div class="stat-label">موجب</div></div>
-            <div class="stat-card"><i class="fas fa-arrow-trend-down" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${negative}</div><div class="stat-label">سالب</div></div>
-            <div class="stat-card"><i class="fas fa-equals" style="color:var(--muted)"></i><div class="stat-num" style="color:var(--muted)">${zero}</div><div class="stat-label">صفر</div></div>
-            <div class="stat-card"><i class="fas fa-link" style="color:var(--primary)"></i><div class="stat-num" style="color:var(--primary)">${matchedBoth}</div><div class="stat-label">ربط كامل</div></div>
-          </div>
-          <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
-          <div class="table-wrap" style="max-height:70vh;overflow:auto">
-            <table>
-              <thead><tr><th>#</th><th>كود طيبة</th><th>كود الفرع</th><th>الصنف</th><th>الخصم</th><th>المورد</th><th>خصم الجملة</th><th>صنف الجملة</th><th>الفرق</th></tr></thead>
-              <tbody>${tableRows}</tbody>
-            </table>
-          </div>`;
+                tableRows += `<tr>
+                  <td>${i+1}</td>
+                  <td>${r.code || ''}</td>
+                  <td>${r.name || ''}</td>
+                  <td>${r.stock ?? 0}</td>
+                  <td>${r.sale ?? 0}</td>
+                  <td>${r.minStock ?? 0}</td>
+                  <td><b style="color:${reachColor}">${r.reachQty ?? 0}</b></td>
+                  <td><span class="${analysisClass}" style="min-width:100px;justify-content:center;display:inline-flex;align-items:center;gap:4px">${r.analysis}</span></td>
+                </tr>`;
+              });
+
+              document.getElementById('msResults').innerHTML = `
+                <div class="stats-grid" style="margin:15px 0">
+                  <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+                  <div class="stat-card"><i class="fas fa-circle-exclamation" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${needOrder}</div><div class="stat-label">يحتاج طلب</div></div>
+                  <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${atLimit}</div><div class="stat-label">وصل للحد الأدنى</div></div>
+                  <div class="stat-card"><i class="fas fa-circle-check" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${available}</div><div class="stat-label">متوفر</div></div>
+                </div>
+                <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
+                <div class="table-wrap" style="max-height:70vh;overflow:auto">
+                  <table>
+                    <thead><tr>
+                      <th>#</th>
+                      <th>الكود</th>
+                      <th>الصنف</th>
+                      <th>ك مخزون</th>
+                      <th>ك بيع</th>
+                      <th>الحد الأدنى</th>
+                      <th>الوصول للكمية</th>
+                      <th>التحليل</th>
+                    </tr></thead>
+                    <tbody>${tableRows}</tbody>
+                  </table>
+                </div>`;
       };
 
       document.getElementById('searchWhole').oninput = render;
