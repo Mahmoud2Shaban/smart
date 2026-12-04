@@ -1245,11 +1245,6 @@ async runTaibaPull(fileLink, fileTaiba, fileCollector, fileOrders){
 
   /* ============================================================
    runDiscountDiff — فرق الخصومات بين ملفين
-   الملف 1 (الفرع):  [الصنف] [المورد] [الكاتب] [الخصم]
-   الملف 2 (المرجع): [الصنف] [المورد] [الكاتب] [الخصم]
-   الربط: الصنف
-   الناتج: صنف الفرع | مورد الفرع | كاتب الفرع | خصم الفرع |
-           خصم | الفرق | الصنف | المورد | الكاتب
    ============================================================ */
 async runDiscountDiff(fileBranch, fileRef){
   const startTime = performance.now();
@@ -1329,6 +1324,76 @@ async runDiscountDiff(fileBranch, fileRef){
 },
 
 
+ /* ============================================================
+   runMinStock — الحد الأدنى للمخزون
+   ============================================================ */
+async runMinStock(file, saleDays, minDays){
+  const startTime = performance.now();
+
+  saleDays = Number(saleDays);
+  minDays  = Number(minDays);
+
+  if(!saleDays || saleDays <= 0) throw new Error('❌ أدخل مدة البيع (أكبر من صفر)');
+  if(!minDays  || minDays  <= 0) throw new Error('❌ أدخل مدة الحد الأدنى (أكبر من صفر)');
+
+  const d = await Excel.readFileAsArray(file);
+  const rows = d.rows, headers = d.headers;
+
+  if(headers.length < 4){
+    throw new Error(`❌ الملف يجب أن يحتوي على 4 أعمدة: [الكود، الصنف، ك مخزون، ك بيع]. الموجود: ${headers.length}`);
+  }
+
+  const c = { code: headers[0], name: headers[1], stock: headers[2], sale: headers[3] };
+
+  console.log(`📊 صفوف: ${rows.length} | مدة البيع: ${saleDays} يوم | مدة الحد الأدنى: ${minDays} يوم`);
+
+  const result = rows.map(r=>{
+    const code  = String(r[c.code] ?? '').trim();
+    const name  = String(r[c.name] ?? '').trim();
+    let stock   = toNum(r[c.stock]);
+    const sale  = toNum(r[c.sale]);
+
+    // تجاهل المخزون السالب
+    if(stock < 0) stock = 0;
+
+    // ✅ متوسط البيع اليومي = ك بيع ÷ مدة البيع
+    const dailyAvg = saleDays > 0 ? (sale / saleDays) : 0;
+
+    // ✅ الحد الأدنى = متوسط البيع اليومي × مدة الحد الأدنى
+    const minStock = dailyAvg * minDays;
+
+    // ✅ الوصول للكمية = الناقص للوصول للحد الأدنى
+    const reachQty = Math.max(0, minStock - stock);
+
+    // التحليل
+    let analysis = '';
+    if(stock > minStock)        analysis = 'متوفر';
+    else if(stock === minStock) analysis = 'وصل للحد الأدنى';
+    else                        analysis = 'يحتاج طلب';
+
+    return {
+      code, name, stock, sale,
+      dailyAvg:  Number(dailyAvg.toFixed(4)),
+      minStock:  Number(minStock.toFixed(2)),
+      reachQty:  Number(reachQty.toFixed(2)),
+      analysis
+    };
+  });
+
+  // ترتيب: يحتاج طلب أولاً، ثم وصل، ثم متوفر
+  const order = { 'يحتاج طلب': 0, 'وصل للحد الأدنى': 1, 'متوفر': 2 };
+  result.sort((a,b)=>{
+    const oa = order[a.analysis] ?? 3;
+    const ob = order[b.analysis] ?? 3;
+    if(oa !== ob) return oa - ob;
+    return a.stock - b.stock;
+  });
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ الحد الأدنى: ${result.length} صنف | ⏱️ ${duration}s`);
+
+  return { rows: result, total: result.length, saleDays, minDays };
+},
 
 
 
