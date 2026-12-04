@@ -179,6 +179,18 @@ tbody tr:hover{background:#f0fdfa}
 .modal-actions{display:flex;gap:10px}
 .modal-actions button{flex:1}
 
+.badge-warn{
+  background: #fef3c7;
+  color: #92400e;
+  padding: 4px 10px;
+  border-radius: 20px;
+  font-size: 12px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* Loading */
 .btn-loading{position:relative;color:transparent!important}
 .btn-loading::after{content:'';position:absolute;width:18px;height:18px;border:2px solid #fff;border-top-color:transparent;border-radius:50%;top:50%;left:50%;margin:-9px 0 0 -9px;animation:spin .7s linear infinite}
