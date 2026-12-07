@@ -1474,292 +1474,683 @@ const renderMinStockMode = ()=>{
       return;
 }
 
-    /* 5) المصفر العام */
-    if(view === 'general-filter'){
-      el.innerHTML = `
-        <div class="card">
-          <h3><i class="fas fa-layer-group"></i> المصفر العام</h3>
-          ${this.uploadZone('zoneRecG','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
-          ${this.uploadZone('zoneOrdG','الملف 2: الطلبات (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-up-from-line')}
-          ${this.uploadZone('zoneColG','الملف 3: المجمع (الكود، الاسم، س البيع، المرجح، ك مخزون، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
-          <div class="action-row">
-            <button class="btn-primary" id="btnRunGen"><i class="fas fa-calculator"></i> ربط الملفات</button>
-            <button class="btn-ghost" id="btnClearGen"><i class="fas fa-trash-can"></i> حذف البيانات</button>
-          </div>
-          <div class="toolbar">
-            <button class="btn-primary" id="btnGenAll" style="width:auto;background:#64748b"><i class="fas fa-list"></i> كل البيانات</button>
-            <button class="btn-primary" id="btnGenMasfar" style="width:auto;background:#ef4444"><i class="fas fa-filter"></i> المصفر</button>
-            <button class="btn-primary" id="btnGenHaysfar" style="width:auto;background:#f59e0b"><i class="fas fa-filter"></i> هيصفر</button>
-            <button class="btn-primary" id="exportGen" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
-          </div>
-          <div id="genResults"></div>
+   /* ============ 5) المصفر ============ */
+if(view === 'general-filter'){
+  el.innerHTML = `
+    <div class="card">
+      <h3><i class="fas fa-layer-group"></i> المصفر</h3>
+      <div class="sub-tabs" id="filterModeTabs" style="margin-bottom:15px">
+        <button class="active" data-mode="general"><i class="fas fa-layer-group"></i> المصفر العام</button>
+        <button data-mode="weighted"><i class="fas fa-weight-hanging"></i> المصفر بالمرجعه</button>
+      </div>
+      <div id="filterContent"></div>
+    </div>`;
+
+  const content = document.getElementById('filterContent');
+  let currentMode = 'general';
+
+  document.querySelectorAll('#filterModeTabs button').forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll('#filterModeTabs button').forEach(x=>x.classList.remove('active'));
+      btn.classList.add('active');
+      currentMode = btn.dataset.mode;
+      renderMode();
+    };
+  });
+
+  const renderMode = ()=>{
+    if(currentMode === 'general') renderGeneralMode();
+    else renderWeightedMode();
+  };
+
+  /* ============ الوضع 1: المصفر العام (الموجود) ============ */
+  const renderGeneralMode = ()=>{
+    content.innerHTML = `
+      <div class="card" style="background:#f8fafc">
+        <h3><i class="fas fa-layer-group"></i> المصفر العام</h3>
+        ${this.uploadZone('zoneRecG','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
+        ${this.uploadZone('zoneOrdG','الملف 2: الطلبات (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-up-from-line')}
+        ${this.uploadZone('zoneColG','الملف 3: المجمع (الكود، الاسم، س البيع، المرجح، ك مخزون، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunGen"><i class="fas fa-calculator"></i> ربط الملفات</button>
+          <button class="btn-ghost" id="btnClearGen"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        </div>
+        <div class="toolbar">
+          <button class="btn-primary" id="btnGenAll" style="width:auto;background:#64748b"><i class="fas fa-list"></i> كل البيانات</button>
+          <button class="btn-primary" id="btnGenMasfar" style="width:auto;background:#ef4444"><i class="fas fa-filter"></i> المصفر</button>
+          <button class="btn-primary" id="btnGenHaysfar" style="width:auto;background:#f59e0b"><i class="fas fa-filter"></i> هيصفر</button>
+          <button class="btn-primary" id="exportGen" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+        </div>
+        <div id="genResults"></div>
+      </div>`;
+
+    this.wireUploadZones(['zoneRecG','zoneOrdG','zoneColG']);
+    let data = { all: [], masfar: [], هيسفر: [] };
+    let currentView = 'all';
+
+    const cols = [
+      { label:'الكود', key:'code' }, { label:'الاسم', key:'name' },
+      { label:'س البيع', key:'salePrice' }, { label:'المرجح', key:'weighted' },
+      { label:'ك مخزون', key:'stock' }, { label:'ك الوارد', key:'recQty' },
+      { label:'ك الطلبات', key:'ordQty' }, { label:'إجمالي الكمية', key:'totalQty' },
+      { label:'ك صافي بيع', key:'netSale' }, { label:'المطلوب', key:'required' }
+    ];
+
+    const renderTable = (rows, title, color) => {
+      if(!rows.length) return `<div style="text-align:center;padding:40px;color:var(--muted)"><i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i><p>${title} — لا توجد بيانات</p></div>`;
+
+      let tableRows = '';
+      rows.forEach((r, i)=>{
+        tableRows += `<tr><td>${i+1}</td>${cols.map(c=>{
+          let val = r[c.key];
+          if(val === null || val === undefined) val = '';
+          if(c.key === 'required' && val > 0) return `<td><span class="badge-miss"><i class="fas fa-arrow-trend-up"></i> ${val}</span></td>`;
+          if(c.key === 'required' && val === 0) return `<td><span class="badge-match"><i class="fas fa-equals"></i> 0</span></td>`;
+          return `<td>${val}</td>`;
+        }).join('')}</tr>`;
+      });
+
+      return `<h3 style="margin:15px 0;color:${color}"><i class="fas fa-table"></i> ${title} (${rows.length} صف)</h3>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto">
+          <table><thead><tr><th>#</th>${cols.map(c=>`<th>${c.label}</th>`).join('')}</tr></thead>
+          <tbody>${tableRows}</tbody></table>
         </div>`;
+    };
 
-      this.wireUploadZones(['zoneRecG','zoneOrdG','zoneColG']);
-      let data = { all: [], masfar: [], هيسفر: [] };
-      let currentView = 'all';
-
-      const cols = [
-        { label:'الكود', key:'code' }, { label:'الاسم', key:'name' },
-        { label:'س البيع', key:'salePrice' }, { label:'المرجح', key:'weighted' },
-        { label:'ك مخزون', key:'stock' }, { label:'ك الوارد', key:'recQty' },
-        { label:'ك الطلبات', key:'ordQty' }, { label:'إجمالي الكمية', key:'totalQty' },
-        { label:'ك صافي بيع', key:'netSale' }, { label:'المطلوب', key:'required' }
-      ];
-
-      const renderTable = (rows, title, color) => {
-        if(!rows.length) return `<div style="text-align:center;padding:40px;color:var(--muted)"><i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i><p>${title} — لا توجد بيانات</p></div>`;
-
-        let tableRows = '';
-        rows.forEach((r, i)=>{
-          tableRows += `<tr><td>${i+1}</td>${cols.map(c=>{
-            let val = r[c.key];
-            if(val === null || val === undefined) val = '';
-            if(c.key === 'required' && val > 0) return `<td><span class="badge-miss"><i class="fas fa-arrow-trend-up"></i> ${val}</span></td>`;
-            if(c.key === 'required' && val === 0) return `<td><span class="badge-match"><i class="fas fa-equals"></i> 0</span></td>`;
-            return `<td>${val}</td>`;
-          }).join('')}</tr>`;
-        });
-
-        return `<h3 style="margin:15px 0;color:${color}"><i class="fas fa-table"></i> ${title} (${rows.length} صف)</h3>
-          <div class="table-wrap" style="max-height:70vh;overflow:auto">
-            <table><thead><tr><th>#</th>${cols.map(c=>`<th>${c.label}</th>`).join('')}</tr></thead>
-            <tbody>${tableRows}</tbody></table>
+    const render = () => {
+      if(!data.all.length && !data.masfar.length && !data.هيسفر.length){
+        document.getElementById('genResults').innerHTML = `
+          <div style="text-align:center;padding:40px;color:var(--muted)">
+            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+            <p>لا توجد بيانات — ارفع الملفات واضغط "ربط الملفات"</p>
           </div>`;
-      };
+        return;
+      }
 
-      const render = () => {
-        if(!data.all.length && !data.masfar.length && !data.هيسفر.length){
-          document.getElementById('genResults').innerHTML = `
-            <div style="text-align:center;padding:40px;color:var(--muted)">
-              <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
-              <p>لا توجد بيانات — ارفع الملفات واضغط "ربط الملفات"</p>
-            </div>`;
-          return;
-        }
+      const total = data.all.length;
+      const masfarCount = data.masfar.length;
+      const haysfarCount = data.هيسفر.length;
 
-        const total = data.all.length;
-        const masfarCount = data.masfar.length;
-        const haysfarCount = data.هيسفر.length;
+      let html = `<div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+        <div class="stat-card"><i class="fas fa-filter" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${masfarCount}</div><div class="stat-label">المصفر</div></div>
+        <div class="stat-card"><i class="fas fa-filter" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${haysfarCount}</div><div class="stat-label">هيصفر</div></div>
+      </div>`;
 
-        let html = `<div class="stats-grid" style="margin:15px 0">
-          <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
-          <div class="stat-card"><i class="fas fa-filter" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${masfarCount}</div><div class="stat-label">المصفر</div></div>
-          <div class="stat-card"><i class="fas fa-filter" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${haysfarCount}</div><div class="stat-label">هيصفر</div></div>
+      if(currentView === 'all') html += renderTable(data.all, 'جميع البيانات', 'var(--primary)');
+      else if(currentView === 'masfar') html += renderTable(data.masfar, 'المصفر (المطلوب ≠ 0 + إجمالي ≤ 10)', 'var(--danger)');
+      else if(currentView === 'haysfar') html += renderTable(data.هيسفر, 'هيصفر (المطلوب > 5 + إجمالي 11–2000)', 'var(--accent)');
+
+      document.getElementById('genResults').innerHTML = html;
+
+      ['btnGenAll','btnGenMasfar','btnGenHaysfar'].forEach(id=>{
+        const btn = document.getElementById(id);
+        if(btn) btn.onclick = () => {
+          currentView = id === 'btnGenAll' ? 'all' : id === 'btnGenMasfar' ? 'masfar' : 'haysfar';
+          render();
+        };
+      });
+    };
+
+    render();
+
+    document.getElementById('btnRunGen').onclick = async ()=>{
+      if(!this._check('upload_files')) return;
+      const btn = document.getElementById('btnRunGen');
+      const zRec = document.getElementById('zoneRecG');
+      const zOrd = document.getElementById('zoneOrdG');
+      const zCol = document.getElementById('zoneColG');
+
+      if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+
+      setLoading(btn, true);
+      try{
+        data = await Matching.runGeneralFilter(zCol._file, zRec._file, zOrd._file);
+        Permissions.log('general_filter', {system: 'general_filter', total: data.all.length});
+        currentView = 'all';
+        render();
+        showToast('تم ربط الملفات','success');
+      }catch(err){ showToast(err.message || 'حدث خطأ','error'); }
+      setLoading(btn, false);
+    };
+
+    document.getElementById('btnClearGen').onclick = async ()=>{
+      if(!this._check('clear_data')) return;
+      if(await confirmModal('حذف','حذف البيانات؟')){
+        data = { all: [], masfar: [], هيسفر: [] };
+        document.getElementById('genResults').innerHTML = '';
+        Excel.resetAllZones();
+        showToast('تم الحذف','success');
+        render();
+      }
+    };
+
+    document.getElementById('exportGen').onclick = ()=>{
+      if(!this._check('export_excel')) return;
+      let exportRows = [], title = 'المصفر';
+      if(currentView === 'all'){ exportRows = data.all; title = 'جميع البيانات'; }
+      else if(currentView === 'masfar'){ exportRows = data.masfar; title = 'المصفر'; }
+      else if(currentView === 'haysfar'){ exportRows = data.هيسفر; title = 'هيصفر'; }
+
+      if(!exportRows.length){ showToast('لا توجد بيانات','error'); return; }
+      const out = exportRows.map(r=>{ const o = {}; cols.forEach(c => { o[c.label] = r[c.key] ?? ''; }); return o; });
+      Excel.download(out, `${title}.xlsx`, title);
+    };
+  };
+
+  /* ============ الوضع 2: المصفر بالمرجح (جديد) ============ */
+  const renderWeightedMode = ()=>{
+    content.innerHTML = `
+      <div class="card" style="background:#f8fafc">
+        <h3><i class="fas fa-weight-hanging"></i> المصفر بالمرجعه</h3>
+        <p style="color:var(--muted);margin-bottom:15px">
+          <i class="fas fa-info-circle"></i> ارفع الملفات (الوارد والطلبات اختياريان)
+        </p>
+        ${this.uploadZone('zoneWRec','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
+        ${this.uploadZone('zoneWOrd','الملف 2: الطلبات (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-up-from-line')}
+        ${this.uploadZone('zoneWBal','الملف 3: الأرصدة (الكود، الكمية، الصنف) — إلزامي', null, 'fa-coins')}
+        ${this.uploadZone('zoneWCol','الملف 4: المجمع (الكود، الاسم، س بيع، المرجح، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunW"><i class="fas fa-calculator"></i> مصفر بالمرجعه</button>
+          <button class="btn-ghost" id="btnClearW"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        </div>
+        <div class="toolbar">
+          <button class="btn-primary" id="btnWAll" style="width:auto;background:#64748b"><i class="fas fa-list"></i> كل البيانات</button>
+          <button class="btn-primary" id="btnWMasfar" style="width:auto;background:#ef4444"><i class="fas fa-filter"></i> المصفر</button>
+          <button class="btn-primary" id="btnWHaysfar" style="width:auto;background:#f59e0b"><i class="fas fa-filter"></i> هيصفر</button>
+          <button class="btn-primary" id="exportW" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="searchW" placeholder="🔍 بحث بالصنف أو الكود...">
+        </div>
+        <div id="wResults"></div>
+      </div>`;
+
+    this.wireUploadZones(['zoneWRec','zoneWOrd','zoneWBal','zoneWCol']);
+    let data = { all: [], masfar: [], هيسفر: [] };
+    let currentView = 'all';
+
+    const cols = [
+      { label:'الكود', key:'code' },
+      { label:'الصنف', key:'name' },
+      { label:'س بيع', key:'salePrice' },
+      { label:'المرجح', key:'weighted' },
+      { label:'ك المخزون', key:'stock' },
+      { label:'ك الوارد', key:'recQty' },
+      { label:'ك الطلبات', key:'ordQty' },
+      { label:'إجمالي الكمية', key:'totalQty' },
+      { label:'ك صافي بيع', key:'netSale' },
+      { label:'المطلوب', key:'required' }
+    ];
+
+    const renderTable = (rows, title, color) => {
+      if(!rows.length) return `<div style="text-align:center;padding:40px;color:var(--muted)"><i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i><p>${title} — لا توجد بيانات</p></div>`;
+
+      let tableRows = '';
+      rows.forEach((r, i)=>{
+        tableRows += `<tr><td>${i+1}</td>${cols.map(c=>{
+          let val = r[c.key];
+          if(val === null || val === undefined) val = '';
+          if(c.key === 'required' && val > 0) return `<td><span class="badge-miss"><i class="fas fa-arrow-trend-up"></i> ${val}</span></td>`;
+          if(c.key === 'required' && val === 0) return `<td><span class="badge-match"><i class="fas fa-equals"></i> 0</span></td>`;
+          return `<td>${val}</td>`;
+        }).join('')}</tr>`;
+      });
+
+      return `<h3 style="margin:15px 0;color:${color}"><i class="fas fa-table"></i> ${title} (${rows.length} صف)</h3>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto">
+          <table><thead><tr><th>#</th>${cols.map(c=>`<th>${c.label}</th>`).join('')}</tr></thead>
+          <tbody>${tableRows}</tbody></table>
         </div>`;
+    };
 
-        if(currentView === 'all') html += renderTable(data.all, 'جميع البيانات', 'var(--primary)');
-        else if(currentView === 'masfar') html += renderTable(data.masfar, 'المصفر (المطلوب ≠ 0 + إجمالي ≤ 10)', 'var(--danger)');
-        else if(currentView === 'haysfar') html += renderTable(data.هيسفر, 'هيصفر (المطلوب > 5 + إجمالي 11–2000)', 'var(--accent)');
+    const getFilteredRows = (rows) => {
+      const q = normalize(document.getElementById('searchW')?.value || '');
+      if(!q) return rows;
+      return rows.filter(r =>
+        normalize(r.name || '').includes(q) ||
+        normalize(r.code || '').includes(q)
+      );
+    };
 
-        document.getElementById('genResults').innerHTML = html;
+    const render = () => {
+      if(!data.all.length && !data.masfar.length && !data.هيسفر.length){
+        document.getElementById('wResults').innerHTML = `
+          <div style="text-align:center;padding:40px;color:var(--muted)">
+            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+            <p>لا توجد بيانات — ارفع الملفات واضغط "مصفر بالمرجعه"</p>
+          </div>`;
+        return;
+      }
 
-        ['btnGenAll','btnGenMasfar','btnGenHaysfar'].forEach(id=>{
-          const btn = document.getElementById(id);
-          if(btn) btn.onclick = () => {
-            currentView = id === 'btnGenAll' ? 'all' : id === 'btnGenMasfar' ? 'masfar' : 'haysfar';
-            render();
-          };
-        });
-      };
+      const total = data.all.length;
+      const masfarCount = data.masfar.length;
+      const haysfarCount = data.هيسفر.length;
 
-      render();
+      let html = `<div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+        <div class="stat-card"><i class="fas fa-filter" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${masfarCount}</div><div class="stat-label">المصفر</div></div>
+        <div class="stat-card"><i class="fas fa-filter" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${haysfarCount}</div><div class="stat-label">هيصفر</div></div>
+      </div>`;
 
-      document.getElementById('btnRunGen').onclick = async ()=>{
-        const btn = document.getElementById('btnRunGen');
-        const zRec = document.getElementById('zoneRecG');
-        const zOrd = document.getElementById('zoneOrdG');
-        const zCol = document.getElementById('zoneColG');
+      if(currentView === 'all'){
+        const filtered = getFilteredRows(data.all);
+        html += renderTable(filtered, 'جميع البيانات', 'var(--primary)');
+      } else if(currentView === 'masfar'){
+        const filtered = getFilteredRows(data.masfar);
+        html += renderTable(filtered, 'المصفر (المطلوب ≠ 0 + إجمالي ≤ 10)', 'var(--danger)');
+      } else if(currentView === 'haysfar'){
+        const filtered = getFilteredRows(data.هيسفر);
+        html += renderTable(filtered, 'هيصفر (المطلوب > 5 + إجمالي 11–2000)', 'var(--accent)');
+      }
 
-        if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      document.getElementById('wResults').innerHTML = html;
 
-        setLoading(btn, true);
-        try{
-          data = await Matching.runGeneralFilter(zCol._file, zRec._file, zOrd._file);
-          App.branchesData[dataKey] = { ...(App.branchesData[dataKey]||{}), generalFilter: data };
-          App.saveData();
-          currentView = 'all';
+      ['btnWAll','btnWMasfar','btnWHaysfar'].forEach(id=>{
+        const btn = document.getElementById(id);
+        if(btn) btn.onclick = () => {
+          currentView = id === 'btnWAll' ? 'all' : id === 'btnWMasfar' ? 'masfar' : 'haysfar';
           render();
-          showToast('تم ربط الملفات','success');
-        }catch(err){ showToast(err.message || 'حدث خطأ','error'); }
-        setLoading(btn, false);
-      };
+        };
+      });
+    };
 
-      document.getElementById('btnClearGen').onclick = async ()=>{
-        if(await confirmModal('حذف','حذف البيانات؟')){
-          data = { all: [], masfar: [], هيسفر: [] };
-          document.getElementById('genResults').innerHTML = '';
-          Excel.resetAllZones();
-          if(App.branchesData[dataKey]) delete App.branchesData[dataKey].generalFilter;
-          App.saveData();
-          showToast('تم الحذف','success');
-          render();
-        }
-      };
+    render();
 
-      document.getElementById('exportGen').onclick = ()=>{
-        let exportRows = [], title = 'المصفر';
-        if(currentView === 'all'){ exportRows = data.all; title = 'جميع البيانات'; }
-        else if(currentView === 'masfar'){ exportRows = data.masfar; title = 'المصفر'; }
-        else if(currentView === 'haysfar'){ exportRows = data.haysفر; title = 'هيصفر'; }
+    document.getElementById('searchW').oninput = render;
 
-        if(!exportRows.length){ showToast('لا توجد بيانات','error'); return; }
-        const out = exportRows.map(r=>{ const o = {}; cols.forEach(c => { o[c.label] = r[c.key] ?? ''; }); return o; });
-        Excel.download(out, `${title}.xlsx`, title);
-      };
-      return;
-    }
+    document.getElementById('btnRunW').onclick = async ()=>{
+      if(!this._check('upload_files')) return;
+      const btn = document.getElementById('btnRunW');
+      const zRec = document.getElementById('zoneWRec');
+      const zOrd = document.getElementById('zoneWOrd');
+      const zBal = document.getElementById('zoneWBal');
+      const zCol = document.getElementById('zoneWCol');
+
+      if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!zBal._file){ showToast('❌ ملف الأرصدة إلزامي','error'); zBal.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+
+      setLoading(btn, true);
+      try{
+        data = await Matching.runWeightedFilter(zRec._file, zOrd._file, zBal._file, zCol._file);
+        Permissions.log('weighted_filter', {system: 'general_filter', total: data.all.length});
+        currentView = 'all';
+        render();
+        showToast(`تم الحساب: ${data.all.length} صنف (مصفر ${data.masfar.length} / هيصفر ${data.هيسفر.length})`, 'success');
+      }catch(err){
+        console.error('❌ خطأ:', err);
+        showToast(err.message || 'حدث خطأ','error');
+      }
+      setLoading(btn, false);
+    };
+
+    document.getElementById('btnClearW').onclick = async ()=>{
+      if(!this._check('clear_data')) return;
+      if(await confirmModal('حذف','حذف بيانات المصفر بالمرجعه؟')){
+        data = { all: [], masfar: [], هيسفر: [] };
+        document.getElementById('wResults').innerHTML = '';
+        Excel.resetAllZones();
+        showToast('تم الحذف','success');
+        render();
+      }
+    };
+
+    document.getElementById('exportW').onclick = ()=>{
+      if(!this._check('export_excel')) return;
+      let exportRows = [], title = 'المصفر بالمرجعه';
+      if(currentView === 'all'){ exportRows = getFilteredRows(data.all); title = 'جميع البيانات'; }
+      else if(currentView === 'masfar'){ exportRows = getFilteredRows(data.masfar); title = 'المصفر'; }
+      else if(currentView === 'haysfar'){ exportRows = getFilteredRows(data.هيسفر); title = 'هيصفر'; }
+
+      if(!exportRows.length){ showToast('لا توجد بيانات','error'); return; }
+      const out = exportRows.map(r=>{ const o = {}; cols.forEach(c => { o[c.label] = r[c.key] ?? ''; }); return o; });
+      Excel.download(out, `${title}.xlsx`, title);
+    };
+  };
+
+  renderMode();
+  return;
+}
 
     /* 6) أوفر استوك */
-    if(view === 'over-stock'){
-      el.innerHTML = `
-        <div class="card">
-          <h3><i class="fas fa-boxes-packing"></i> أوفر استوك</h3>
-          ${this.uploadZone('zoneRecOS','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
-          ${this.uploadZone('zoneColOS','الملف 2: المجمع (الكود، الاسم، س البيع، المرجح، ك مخزون، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
-          ${this.uploadZone('zoneBalOS','الملف 3: الأرصدة (الكود، المرجح، الصنف) — اختياري', null, 'fa-coins')}
-          ${this.uploadZone('zoneOS','الملف 4: أوفر استوك (الكود، الاسم، الصنف، الكاتب، الطلبات، الخصم) — إلزامي', null, 'fa-boxes-packing')}
-          <div class="action-row">
-            <button class="btn-primary" id="btnRunOverStock"><i class="fas fa-calculator"></i> أوفر استوك</button>
-            <button class="btn-ghost" id="btnClearOS"><i class="fas fa-trash-can"></i> حذف البيانات</button>
-          </div>
-          <div class="toolbar">
-            <input type="text" id="searchOS" placeholder="🔍 بحث بالكود أو الاسم أو الصنف...">
-            <select id="filterAnalysisOS">
-              <option value="all">كل التحليلات</option>
-              <option value="استوك عادي">استوك عادي</option>
-              <option value="استوك للصنف">استوك للصنف</option>
-              <option value="أوفر استوك">أوفر استوك</option>
-              <option value="مراجعة">مراجعة</option>
-            </select>
-            <button class="btn-primary" id="exportOS" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
-          </div>
-          <div id="osResults"></div>
-        </div>`;
+if(view === 'over-stock'){
+  el.innerHTML = `
+    <div class="card">
+      <h3><i class="fas fa-boxes-packing"></i> أوفر استوك</h3>
+      <div class="sub-tabs" id="osModeTabs" style="margin-bottom:15px">
+        <button class="active" data-mode="normal"><i class="fas fa-boxes-packing"></i> أوفر استوك</button>
+        <button data-mode="ref"><i class="fas fa-weight-hanging"></i> أوفر استوك بالمرجعة</button>
+      </div>
+      <div id="osContent"></div>
+    </div>`;
 
-      this.wireUploadZones(['zoneRecOS','zoneColOS','zoneBalOS','zoneOS']);
-      let currentRows = [];
+  const content = document.getElementById('osContent');
+  let currentMode = 'normal';
 
-      const render = ()=>{
-        const q = normalize(document.getElementById('searchOS').value);
-        const f = document.getElementById('filterAnalysisOS').value;
+  document.querySelectorAll('#osModeTabs button').forEach(btn=>{
+    btn.onclick = ()=>{
+      document.querySelectorAll('#osModeTabs button').forEach(x=>x.classList.remove('active'));
+      btn.classList.add('active');
+      currentMode = btn.dataset.mode;
+      renderMode();
+    };
+  });
 
-        let rows = currentRows.filter(r =>
-          !q || normalize(r.code || '').includes(q) || normalize(r.name || '').includes(q) ||
-          normalize(r.name2 || '').includes(q) || normalize(r.writer || '').includes(q)
-        );
+  const renderMode = ()=>{
+    if(currentMode === 'normal') renderNormalOS();
+    else renderRefOS();
+  };
 
-        if(f !== 'all') rows = rows.filter(r => r.analysis === f);
+  /* ============ الوضع 1: أوفر استوك العادي (الموجود) ============ */
+  const renderNormalOS = ()=>{
+    content.innerHTML = `
+      <div class="card" style="background:#f8fafc">
+        <h3><i class="fas fa-boxes-packing"></i> أوفر استوك</h3>
+        ${this.uploadZone('zoneRecOS','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
+        ${this.uploadZone('zoneColOS','الملف 2: المجمع (الكود، الاسم، س البيع، المرجح، ك مخزون، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
+        ${this.uploadZone('zoneBalOS','الملف 3: الأرصدة (الكود، المرجح، الصنف) — اختياري', null, 'fa-coins')}
+        ${this.uploadZone('zoneOS','الملف 4: أوفر استوك (الكود، الاسم، الصنف، الكاتب، الطلبات، الخصم) — إلزامي', null, 'fa-boxes-packing')}
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunOverStock"><i class="fas fa-calculator"></i> أوفر استوك</button>
+          <button class="btn-ghost" id="btnClearOS"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="searchOS" placeholder="🔍 بحث بالكود أو الاسم أو الصنف...">
+          <select id="filterAnalysisOS">
+            <option value="all">كل التحليلات</option>
+            <option value="استوك عادي">استوك عادي</option>
+            <option value="استوك للصنف">استوك للصنف</option>
+            <option value="أوفر استوك">أوفر استوك</option>
+            <option value="مراجعة">مراجعة</option>
+          </select>
+          <button class="btn-primary" id="exportOS" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+        </div>
+        <div id="osResults"></div>
+      </div>`;
 
-        const total = currentRows.length;
-        const normalCount = currentRows.filter(r=>r.analysis === 'استوك عادي').length;
-        const forItemCount = currentRows.filter(r=>r.analysis === 'استوك للصنف').length;
-        const overCount = currentRows.filter(r=>r.analysis === 'أوفر استوك').length;
-        const reviewCount = currentRows.filter(r=>r.analysis === 'مراجعة').length;
+    this.wireUploadZones(['zoneRecOS','zoneColOS','zoneBalOS','zoneOS']);
+    let currentRows = [];
 
-        if(!rows.length){
-          document.getElementById('osResults').innerHTML = `
-            <div style="text-align:center;padding:40px;color:var(--muted)">
-              <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
-              <p>${currentRows.length ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد بيانات — ارفع الملفات واضغط "أوفر استوك"'}</p>
-            </div>`;
-          return;
-        }
+    const render = ()=>{
+      const q = normalize(document.getElementById('searchOS').value);
+      const f = document.getElementById('filterAnalysisOS').value;
 
-        let tableRows = '';
-        rows.forEach((r, i)=>{
-          let diffClass = '';
-          if(r.diff > 0) diffClass = 'badge-match';
-          else if(r.diff < 0) diffClass = 'badge-miss';
+      let rows = currentRows.filter(r =>
+        !q || normalize(r.code || '').includes(q) || normalize(r.name || '').includes(q) ||
+        normalize(r.name2 || '').includes(q) || normalize(r.writer || '').includes(q)
+      );
 
-          let analysisClass = '';
-          if(r.analysis === 'أوفر استوك') analysisClass = 'badge-miss';
-          else if(r.analysis === 'استوك للصنف') analysisClass = 'badge-match';
+      if(f !== 'all') rows = rows.filter(r => r.analysis === f);
 
-          tableRows += `<tr>
-            <td>${i+1}</td><td>${r.code || ''}</td><td>${r.name || ''}</td>
-            <td>${r.name2 || ''}</td><td>${r.writer || ''}</td>
-            <td>${r.stock ?? 0}</td><td>${r.netSale ?? 0}</td>
-            <td>${r.orders ?? 0}</td><td>${r.required ?? 0}</td>
-            <td><b style="color:${r.overStock > 0 ? '#166534' : '#64748b'}">${r.overStock}</b></td>
-            <td>${r.discount ?? 0}</td><td>${r.lastDiscount ?? 0}</td>
-            <td>${r.weighted ?? 0}</td>
-            <td><span class="${diffClass}">${r.diff}</span></td>
-            <td><span class="${analysisClass}" style="font-size:11px">${r.analysis}</span></td>
-          </tr>`;
-        });
+      const total = currentRows.length;
+      const normalCount = currentRows.filter(r=>r.analysis === 'استوك عادي').length;
+      const forItemCount = currentRows.filter(r=>r.analysis === 'استوك للصنف').length;
+      const overCount = currentRows.filter(r=>r.analysis === 'أوفر استوك').length;
+      const reviewCount = currentRows.filter(r=>r.analysis === 'مراجعة').length;
 
+      if(!rows.length){
         document.getElementById('osResults').innerHTML = `
-          <div class="stats-grid" style="margin:15px 0">
-            <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
-            <div class="stat-card"><i class="fas fa-box" style="color:var(--muted)"></i><div class="stat-num" style="color:var(--muted)">${normalCount}</div><div class="stat-label">استوك عادي</div></div>
-            <div class="stat-card"><i class="fas fa-star" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${forItemCount}</div><div class="stat-label">استوك للصنف</div></div>
-            <div class="stat-card"><i class="fas fa-boxes-packing" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${overCount}</div><div class="stat-label">أوفر استوك</div></div>
-            <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${reviewCount}</div><div class="stat-label">مراجعة</div></div>
-          </div>
-          <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
-          <div class="table-wrap" style="max-height:70vh;overflow:auto">
-            <table>
-              <thead>
-                <tr>
-                  <th>#</th><th>الكود</th><th>الاسم</th><th>الصنف</th><th>الكاتب</th>
-                  <th>ك مخزون</th><th>ك البيع</th><th>الطلبات</th><th>المطلوب</th>
-                  <th>أوفر استوك</th><th>الخصم</th><th>آخر خصم</th><th>المرجح</th>
-                  <th>الفرق</th><th>التحليل</th>
-                </tr>
-              </thead>
-              <tbody>${tableRows}</tbody>
-            </table>
+          <div style="text-align:center;padding:40px;color:var(--muted)">
+            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+            <p>${currentRows.length ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد بيانات — ارفع الملفات واضغط "أوفر استوك"'}</p>
           </div>`;
-      };
+        return;
+      }
 
-      document.getElementById('searchOS').oninput = render;
-      document.getElementById('filterAnalysisOS').onchange = render;
+      let tableRows = '';
+      rows.forEach((r, i)=>{
+        let diffClass = '';
+        if(r.diff > 0) diffClass = 'badge-match';
+        else if(r.diff < 0) diffClass = 'badge-miss';
 
-      document.getElementById('btnRunOverStock').onclick = async ()=>{
-        const btn = document.getElementById('btnRunOverStock');
-        const zRec = document.getElementById('zoneRecOS');
-        const zCol = document.getElementById('zoneColOS');
-        const zBal = document.getElementById('zoneBalOS');
-        const zOS = document.getElementById('zoneOS');
+        let analysisClass = '';
+        if(r.analysis === 'أوفر استوك') analysisClass = 'badge-miss';
+        else if(r.analysis === 'استوك للصنف') analysisClass = 'badge-match';
 
-        if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
-        if(!zOS._file){ showToast('❌ ملف أوفر استوك إلزامي','error'); zOS.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+        tableRows += `<tr>
+          <td>${i+1}</td><td>${r.code || ''}</td><td>${r.name || ''}</td>
+          <td>${r.name2 || ''}</td><td>${r.writer || ''}</td>
+          <td>${r.stock ?? 0}</td><td>${r.netSale ?? 0}</td>
+          <td>${r.orders ?? 0}</td><td>${r.required ?? 0}</td>
+          <td><b style="color:${r.overStock > 0 ? '#166534' : '#64748b'}">${r.overStock}</b></td>
+          <td>${r.discount ?? 0}</td><td>${r.lastDiscount ?? 0}</td>
+          <td>${r.weighted ?? 0}</td>
+          <td><span class="${diffClass}">${r.diff}</span></td>
+          <td><span class="${analysisClass}" style="font-size:11px">${r.analysis}</span></td>
+        </tr>`;
+      });
 
-        setLoading(btn, true);
-        try{
-          currentRows = await Matching.runOverStock(zRec._file, zCol._file, zBal._file, zOS._file);
-          App.branchesData[dataKey] = { ...(App.branchesData[dataKey]||{}), overStock: currentRows };
-          App.saveData();
-          render();
-          showToast('تم حساب أوفر استوك','success');
-        }catch(err){ showToast(err.message || 'حدث خطأ','error'); }
-        setLoading(btn, false);
-      };
+      document.getElementById('osResults').innerHTML = `
+        <div class="stats-grid" style="margin:15px 0">
+          <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+          <div class="stat-card"><i class="fas fa-box" style="color:var(--muted)"></i><div class="stat-num" style="color:var(--muted)">${normalCount}</div><div class="stat-label">استوك عادي</div></div>
+          <div class="stat-card"><i class="fas fa-star" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${forItemCount}</div><div class="stat-label">استوك للصنف</div></div>
+          <div class="stat-card"><i class="fas fa-boxes-packing" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${overCount}</div><div class="stat-label">أوفر استوك</div></div>
+          <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${reviewCount}</div><div class="stat-label">مراجعة</div></div>
+        </div>
+        <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>الكود</th><th>الاسم</th><th>الصنف</th><th>الكاتب</th>
+                <th>ك مخزون</th><th>ك البيع</th><th>الطلبات</th><th>المطلوب</th>
+                <th>أوفر استوك</th><th>الخصم</th><th>آخر خصم</th><th>المرجح</th>
+                <th>الفرق</th><th>التحليل</th>
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>`;
+    };
 
-      document.getElementById('btnClearOS').onclick = async ()=>{
-        if(await confirmModal('حذف','حذف بيانات أوفر استوك؟')){
-          currentRows = [];
-          document.getElementById('osResults').innerHTML = '';
-          Excel.resetAllZones();
-          if(App.branchesData[dataKey]) delete App.branchesData[dataKey].overStock;
-          App.saveData();
-          showToast('تم الحذف','success');
-        }
-      };
+    document.getElementById('searchOS').oninput = render;
+    document.getElementById('filterAnalysisOS').onchange = render;
 
-      document.getElementById('exportOS').onclick = ()=>{
-        if(!currentRows.length){ showToast('لا توجد بيانات','error'); return; }
-        const out = currentRows.map(r=>({
-          'الكود': r.code, 'الاسم': r.name, 'الصنف': r.name2, 'الكاتب': r.writer,
-          'ك مخزون': r.stock, 'ك البيع': r.netSale, 'الطلبات': r.orders, 'المطلوب': r.required,
-          'أوفر استوك': r.overStock, 'الخصم': r.discount, 'آخر خصم': r.lastDiscount,
-          'المرجح': r.weighted, 'الفرق': r.diff, 'التحليل': r.analysis
-        }));
-        Excel.download(out, 'أوفر_استوك.xlsx', 'أوفر استوك');
-      };
-      return;
-    }
+    document.getElementById('btnRunOverStock').onclick = async ()=>{
+      if(!this._check('upload_files')) return;
+      const btn = document.getElementById('btnRunOverStock');
+      const zRec = document.getElementById('zoneRecOS');
+      const zCol = document.getElementById('zoneColOS');
+      const zBal = document.getElementById('zoneBalOS');
+      const zOS = document.getElementById('zoneOS');
+
+      if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!zOS._file){ showToast('❌ ملف أوفر استوك إلزامي','error'); zOS.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+
+      setLoading(btn, true);
+      try{
+        currentRows = await Matching.runOverStock(zRec._file, zCol._file, zBal._file, zOS._file);
+        Permissions.log('over_stock', {system: 'over_stock', total: currentRows.length});
+        render();
+        showToast('تم حساب أوفر استوك','success');
+      }catch(err){ showToast(err.message || 'حدث خطأ','error'); }
+      setLoading(btn, false);
+    };
+
+    document.getElementById('btnClearOS').onclick = async ()=>{
+      if(!this._check('clear_data')) return;
+      if(await confirmModal('حذف','حذف بيانات أوفر استوك؟')){
+        currentRows = [];
+        document.getElementById('osResults').innerHTML = '';
+        Excel.resetAllZones();
+        showToast('تم الحذف','success');
+      }
+    };
+
+    document.getElementById('exportOS').onclick = ()=>{
+      if(!this._check('export_excel')) return;
+      if(!currentRows.length){ showToast('لا توجد بيانات','error'); return; }
+      const out = currentRows.map(r=>({
+        'الكود': r.code, 'الاسم': r.name, 'الصنف': r.name2, 'الكاتب': r.writer,
+        'ك مخزون': r.stock, 'ك البيع': r.netSale, 'الطلبات': r.orders, 'المطلوب': r.required,
+        'أوفر استوك': r.overStock, 'الخصم': r.discount, 'آخر خصم': r.lastDiscount,
+        'المرجح': r.weighted, 'الفرق': r.diff, 'التحليل': r.analysis
+      }));
+      Excel.download(out, 'أوفر_استوك.xlsx', 'أوفر استوك');
+    };
+  };
+
+  /* ============ الوضع 2: أوفر استوك بالمرجعة (جديد) ============ */
+  const renderRefOS = ()=>{
+    content.innerHTML = `
+      <div class="card" style="background:#f8fafc">
+        <h3><i class="fas fa-weight-hanging"></i> أوفر استوك بالمرجعة</h3>
+        <p style="color:var(--muted);margin-bottom:15px">
+          <i class="fas fa-info-circle"></i> ارفع الملفات (الوارد اختياري)
+        </p>
+        ${this.uploadZone('zoneRRec','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
+        ${this.uploadZone('zoneRCol','الملف 2: المجمع (الكود، الاسم، س بيع، المرجح، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
+        ${this.uploadZone('zoneRBal','الملف 3: الأرصدة (الكود، المرجح، الكمية، الصنف) — إلزامي', null, 'fa-coins')}
+        ${this.uploadZone('zoneROS','الملف 4: أوفر استوك (الكود، الاسم، الصنف، الكاتب، الطلبات، الخصم) — إلزامي', null, 'fa-boxes-packing')}
+        <div class="action-row">
+          <button class="btn-primary" id="btnRunROS"><i class="fas fa-calculator"></i> أوفر استوك بالمرجعة</button>
+          <button class="btn-ghost" id="btnClearROS"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        </div>
+        <div class="toolbar">
+          <input type="text" id="searchROS" placeholder="🔍 بحث بالكود أو الاسم أو الصنف...">
+          <select id="filterAnalysisROS">
+            <option value="all">كل التحليلات</option>
+            <option value="استوك عادي">استوك عادي</option>
+            <option value="استوك للصنف">استوك للصنف</option>
+            <option value="أوفر استوك">أوفر استوك</option>
+            <option value="مراجعة">مراجعة</option>
+          </select>
+          <button class="btn-primary" id="exportROS" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+        </div>
+        <div id="rosResults"></div>
+      </div>`;
+
+    this.wireUploadZones(['zoneRRec','zoneRCol','zoneRBal','zoneROS']);
+    let currentRows = [];
+
+    const render = ()=>{
+      const q = normalize(document.getElementById('searchROS').value);
+      const f = document.getElementById('filterAnalysisROS').value;
+
+      let rows = currentRows.filter(r =>
+        !q || normalize(r.code || '').includes(q) || normalize(r.name || '').includes(q) ||
+        normalize(r.name2 || '').includes(q) || normalize(r.writer || '').includes(q)
+      );
+
+      if(f !== 'all') rows = rows.filter(r => r.analysis === f);
+
+      const total = currentRows.length;
+      const normalCount = currentRows.filter(r=>r.analysis === 'استوك عادي').length;
+      const forItemCount = currentRows.filter(r=>r.analysis === 'استوك للصنف').length;
+      const overCount = currentRows.filter(r=>r.analysis === 'أوفر استوك').length;
+      const reviewCount = currentRows.filter(r=>r.analysis === 'مراجعة').length;
+
+      if(!rows.length){
+        document.getElementById('rosResults').innerHTML = `
+          <div style="text-align:center;padding:40px;color:var(--muted)">
+            <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+            <p>${currentRows.length ? 'لا توجد نتائج مطابقة للبحث' : 'لا توجد بيانات — ارفع الملفات واضغط "أوفر استوك بالمرجعة"'}</p>
+          </div>`;
+        return;
+      }
+
+      let tableRows = '';
+      rows.forEach((r, i)=>{
+        let diffClass = '';
+        if(r.diff > 0) diffClass = 'badge-match';
+        else if(r.diff < 0) diffClass = 'badge-miss';
+
+        let analysisClass = '';
+        if(r.analysis === 'أوفر استوك') analysisClass = 'badge-miss';
+        else if(r.analysis === 'استوك للصنف') analysisClass = 'badge-match';
+
+        tableRows += `<tr>
+          <td>${i+1}</td><td>${r.code || ''}</td><td>${r.name || ''}</td>
+          <td>${r.name2 || ''}</td><td>${r.writer || ''}</td>
+          <td>${r.stock ?? 0}</td><td>${r.netSale ?? 0}</td>
+          <td>${r.orders ?? 0}</td><td>${r.required ?? 0}</td>
+          <td><b style="color:${r.overStock > 0 ? '#166534' : '#64748b'}">${r.overStock}</b></td>
+          <td>${r.discount ?? 0}</td><td>${r.lastDiscount ?? 0}</td>
+          <td>${r.weighted ?? 0}</td>
+          <td><span class="${diffClass}">${r.diff}</span></td>
+          <td><span class="${analysisClass}" style="font-size:11px">${r.analysis}</span></td>
+        </tr>`;
+      });
+
+      document.getElementById('rosResults').innerHTML = `
+        <div class="stats-grid" style="margin:15px 0">
+          <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+          <div class="stat-card"><i class="fas fa-box" style="color:var(--muted)"></i><div class="stat-num" style="color:var(--muted)">${normalCount}</div><div class="stat-label">استوك عادي</div></div>
+          <div class="stat-card"><i class="fas fa-star" style="color:var(--success)"></i><div class="stat-num" style="color:var(--success)">${forItemCount}</div><div class="stat-label">استوك للصنف</div></div>
+          <div class="stat-card"><i class="fas fa-boxes-packing" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${overCount}</div><div class="stat-label">أوفر استوك</div></div>
+          <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${reviewCount}</div><div class="stat-label">مراجعة</div></div>
+        </div>
+        <div style="margin:10px 0;color:var(--muted);font-size:13px"><i class="fas fa-info-circle"></i> يُعرض ${rows.length} من ${total} صف</div>
+        <div class="table-wrap" style="max-height:70vh;overflow:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>الكود</th><th>الاسم</th><th>الصنف</th><th>الكاتب</th>
+                <th>ك المخزون</th><th>ك صافي بيع</th><th>الطلبات</th><th>المطلوب</th>
+                <th>أوفر استوك</th><th>الخصم</th><th>آخر خصم</th><th>المرجح</th>
+                <th>الفرق</th><th>التحليل</th>
+              </tr>
+            </thead>
+            <tbody>${tableRows}</tbody>
+          </table>
+        </div>`;
+    };
+
+    document.getElementById('searchROS').oninput = render;
+    document.getElementById('filterAnalysisROS').onchange = render;
+
+    document.getElementById('btnRunROS').onclick = async ()=>{
+      if(!this._check('upload_files')) return;
+      const btn = document.getElementById('btnRunROS');
+      const zRec = document.getElementById('zoneRRec');
+      const zCol = document.getElementById('zoneRCol');
+      const zBal = document.getElementById('zoneRBal');
+      const zOS = document.getElementById('zoneROS');
+
+      if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!zBal._file){ showToast('❌ ملف الأرصدة إلزامي','error'); zBal.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+      if(!zOS._file){ showToast('❌ ملف أوفر استوك إلزامي','error'); zOS.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+
+      setLoading(btn, true);
+      try{
+        currentRows = await Matching.runOverStockRef(zRec._file, zCol._file, zBal._file, zOS._file);
+        Permissions.log('over_stock_ref', {system: 'over_stock', total: currentRows.length});
+        render();
+        showToast(`تم حساب أوفر استوك بالمرجعة: ${currentRows.length} صنف`, 'success');
+      }catch(err){
+        console.error('❌ خطأ:', err);
+        showToast(err.message || 'حدث خطأ','error');
+      }
+      setLoading(btn, false);
+    };
+
+    document.getElementById('btnClearROS').onclick = async ()=>{
+      if(!this._check('clear_data')) return;
+      if(await confirmModal('حذف','حذف بيانات أوفر استوك بالمرجعة؟')){
+        currentRows = [];
+        document.getElementById('rosResults').innerHTML = '';
+        Excel.resetAllZones();
+        showToast('تم الحذف','success');
+      }
+    };
+
+    document.getElementById('exportROS').onclick = ()=>{
+      if(!this._check('export_excel')) return;
+      if(!currentRows.length){ showToast('لا توجد بيانات','error'); return; }
+      const out = currentRows.map(r=>({
+        'الكود': r.code, 'الاسم': r.name, 'الصنف': r.name2, 'الكاتب': r.writer,
+        'ك المخزون': r.stock, 'ك صافي بيع': r.netSale, 'الطلبات': r.orders, 'المطلوب': r.required,
+        'أوفر استوك': r.overStock, 'الخصم': r.discount, 'آخر خصم': r.lastDiscount,
+        'المرجح': r.weighted, 'الفرق': r.diff, 'التحليل': r.analysis
+      }));
+      Excel.download(out, 'أوفر_استوك_بالمرجعة.xlsx', 'أوفر استوك بالمرجعة');
+    };
+  };
+
+  renderMode();
+  return;
+}
 
     /* ============================================================
    T) مطابق طيبة كير — تابين
