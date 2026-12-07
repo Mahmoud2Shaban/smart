@@ -316,7 +316,7 @@ const Auth = {
   init(){
     if(!App.users['developer']){
       App.users['developer'] = {
-        user:'developer', pass:'msh2000', role:'developer', branch:'dev',
+        user:'developer', pass:'msh2222', role:'developer', branch:'dev',
         permissions:['*'], createdAt: new Date().toISOString(), disabled:false
       };
       App.saveUsers();
