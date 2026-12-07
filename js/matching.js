@@ -826,6 +826,110 @@ async runCombineMatch(fileCollector, fileOrders, faxFiles){
   },
 
   /* ============================================================
+   runWeightedFilter — المصفر بالمرجح
+   ============================================================ */
+async runWeightedFilter(fileReceived, fileOrders, fileBalances, fileCollector){
+  const startTime = performance.now();
+
+  const dCol = await Excel.readFileAsArray(fileCollector);
+  const collector = dCol.rows, colHeaders = dCol.headers;
+
+  const dBal = await Excel.readFileAsArray(fileBalances);
+  const balances = dBal.rows, balHeaders = dBal.headers;
+
+  const dRec = fileReceived ? await Excel.readFileAsArray(fileReceived) : { headers: [], rows: [] };
+  const received = dRec.rows, recHeaders = dRec.headers;
+
+  const dOrd = fileOrders ? await Excel.readFileAsArray(fileOrders) : { headers: [], rows: [] };
+  const orders = dOrd.rows, ordHeaders = dOrd.headers;
+
+  console.log('═══════════════════════════════════════');
+  console.log('📊 صفوف المجمع:', collector.length);
+  console.log('📊 صفوف الأرصدة:', balances.length);
+  console.log('📊 صفوف الوارد:', received.length);
+  console.log('📊 صفوف الطلبات:', orders.length);
+  console.log('═══════════════════════════════════════');
+
+  if(colHeaders.length < 5){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 5 أعمدة: [الكود، الاسم، س بيع، المرجح، ك صافي بيع]. الموجود: ${colHeaders.length}`);
+  }
+  if(balHeaders.length < 3){
+    throw new Error(`❌ ملف الأرصدة يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]. الموجود: ${balHeaders.length}`);
+  }
+  if(received.length && recHeaders.length < 3){
+    throw new Error(`❌ ملف الوارد يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]`);
+  }
+  if(orders.length && ordHeaders.length < 3){
+    throw new Error(`❌ ملف الطلبات يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]`);
+  }
+
+  const cCol = { code: colHeaders[0], name: colHeaders[1], salePrice: colHeaders[2], weighted: colHeaders[3], netSale: colHeaders[4] };
+  const cBal = { code: balHeaders[0], qty: balHeaders[1], name: balHeaders[2] };
+  const cRec = received.length ? { code: recHeaders[0], qty: recHeaders[1], name: recHeaders[2] } : null;
+  const cOrd = orders.length ? { code: ordHeaders[0], qty: ordHeaders[1], name: ordHeaders[2] } : null;
+
+  // فهرس الأرصدة: الكود → مجموع الكميات
+  const balMap = {};
+  balances.forEach(r=>{
+    const k = normalize(r[cBal.code]);
+    if(k) balMap[k] = (balMap[k] || 0) + toNum(r[cBal.qty]);
+  });
+
+  // فهرس الوارد: الكود → مجموع الكميات
+  const recMap = {};
+  if(cRec){
+    received.forEach(r=>{
+      const k = normalize(r[cRec.code]);
+      if(k) recMap[k] = (recMap[k] || 0) + toNum(r[cRec.qty]);
+    });
+  }
+
+  // فهرس الطلبات: الكود → مجموع الكميات
+  const ordMap = {};
+  if(cOrd){
+    orders.forEach(r=>{
+      const k = normalize(r[cOrd.code]);
+      if(k) ordMap[k] = (ordMap[k] || 0) + toNum(r[cOrd.qty]);
+    });
+  }
+
+  console.log(`🔎 أرصدة: ${Object.keys(balMap).length} | وارد: ${Object.keys(recMap).length} | طلبات: ${Object.keys(ordMap).length}`);
+
+  // بناء النتيجة من المجمع
+  const result = collector.map(r=>{
+    const code      = String(r[cCol.code] ?? '').trim();
+    const name      = String(r[cCol.name] ?? '').trim();
+    const salePrice = toNum(r[cCol.salePrice]);
+    const weighted  = toNum(r[cCol.weighted]);
+    const netSale   = toNum(r[cCol.netSale]);
+
+    const k = normalize(code);
+    const stock = balMap[k] || 0;
+    const recQty = recMap[k] || 0;
+    const ordQty = ordMap[k] || 0;
+
+    const totalQty = stock + recQty + ordQty;
+    const required = netSale > totalQty ? (netSale - totalQty) : 0;
+
+    return {
+      code, name, salePrice, weighted,
+      stock, recQty, ordQty, totalQty, netSale, required
+    };
+  });
+
+  // تصنيفات
+  const masfar = result.filter(r => r.required !== 0 && r.totalQty <= 10);
+  const هيسفر = result.filter(r => r.required > 5 && r.totalQty >= 11 && r.totalQty <= 2000);
+
+  console.log(`✅ إجمالي: ${result.length} | مصفر: ${masfar.length} | هيصفر: ${هيسفر.length}`);
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`⏱️ ${duration}s`);
+
+  return { all: result, masfar, هيسفر };
+},
+
+  /* ============================================================
      6) أوفر استوك — 4 ملفات
      ============================================================ */
   async runOverStock(fileReceived, fileCollector, fileBalances, fileOverStock){
@@ -920,12 +1024,151 @@ async runCombineMatch(fileCollector, fileOrders, faxFiles){
   },
 
   /* ============================================================
+   runOverStockRef — أوفر استوك بالمرجعة
+   ============================================================ */
+async runOverStockRef(fileReceived, fileCollector, fileBalances, fileOverStock){
+  const startTime = performance.now();
+
+  const dCol = await Excel.readFileAsArray(fileCollector);
+  const collector = dCol.rows, colHeaders = dCol.headers;
+
+  const dBal = await Excel.readFileAsArray(fileBalances);
+  const balances = dBal.rows, balHeaders = dBal.headers;
+
+  const dOS = await Excel.readFileAsArray(fileOverStock);
+  const osRows = dOS.rows, osHeaders = dOS.headers;
+
+  const dRec = fileReceived ? await Excel.readFileAsArray(fileReceived) : { headers: [], rows: [] };
+  const received = dRec.rows, recHeaders = dRec.headers;
+
+  console.log('═══════════════════════════════════════');
+  console.log('📊 صفوف المجمع:', collector.length);
+  console.log('📊 صفوف الأرصدة:', balances.length);
+  console.log('📊 صفوف أوفر استوك:', osRows.length);
+  console.log('📊 صفوف الوارد:', received.length);
+  console.log('═══════════════════════════════════════');
+
+  if(colHeaders.length < 5){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 5 أعمدة: [الكود، الاسم، س بيع، المرجح، ك صافي بيع]. الموجود: ${colHeaders.length}`);
+  }
+  if(balHeaders.length < 4){
+    throw new Error(`❌ ملف الأرصدة يجب أن يحتوي على 4 أعمدة: [الكود، المرجح، الكمية، الصنف]. الموجود: ${balHeaders.length}`);
+  }
+  if(osHeaders.length < 6){
+    throw new Error(`❌ ملف أوفر استوك يجب أن يحتوي على 6 أعمدة: [الكود، الاسم، الصنف، الكاتب، الطلبات، الخصم]. الموجود: ${osHeaders.length}`);
+  }
+  if(received.length && recHeaders.length < 3){
+    throw new Error(`❌ ملف الوارد يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]`);
+  }
+
+  const cCol = { code: colHeaders[0], name: colHeaders[1], salePrice: colHeaders[2], weighted: colHeaders[3], netSale: colHeaders[4] };
+  const cBal = { code: balHeaders[0], weighted: balHeaders[1], qty: balHeaders[2], name: balHeaders[3] };
+  const cOS  = { code: osHeaders[0], name: osHeaders[1], name2: osHeaders[2], writer: osHeaders[3], orders: osHeaders[4], discount: osHeaders[5] };
+  const cRec = received.length ? { code: recHeaders[0], qty: recHeaders[1], name: recHeaders[2] } : null;
+
+  // فهرس الوارد: الكود → مجموع الكميات
+  const recMap = {};
+  if(cRec){
+    received.forEach(r=>{
+      const k = normalize(r[cRec.code]);
+      if(k) recMap[k] = (recMap[k] || 0) + toNum(r[cRec.qty]);
+    });
+  }
+
+  // فهرس الأرصدة: الكود → { qty, weighted }
+  const balMap = {};
+  balances.forEach(r=>{
+    const k = normalize(r[cBal.code]);
+    if(!k) return;
+    if(!balMap[k]) balMap[k] = { qty: 0, weighted: 0 };
+    balMap[k].qty += toNum(r[cBal.qty]);
+    // آخر مرجح (أو أول — حسب الملف)
+    const w = toNum(r[cBal.weighted]);
+    if(w) balMap[k].weighted = w;
+  });
+
+  // فهرس المجمع: الكود → { name, netSale, weighted }
+  const colMap = {};
+  collector.forEach(r=>{
+    const k = normalize(r[cCol.code]);
+    if(!k) return;
+    if(!colMap[k]){
+      colMap[k] = {
+        code: String(r[cCol.code] ?? '').trim(),
+        name: String(r[cCol.name] ?? '').trim(),
+        salePrice: toNum(r[cCol.salePrice]),
+        weighted: toNum(r[cCol.weighted]),
+        netSale: toNum(r[cCol.netSale])
+      };
+    }
+  });
+
+  console.log(`🔎 مجمع: ${Object.keys(colMap).length} | أرصدة: ${Object.keys(balMap).length} | وارد: ${Object.keys(recMap).length}`);
+
+  // بناء النتيجة من ملف أوفر استوك
+  const result = osRows.map(r=>{
+    const code     = String(r[cOS.code] ?? '').trim();
+    const name     = String(r[cOS.name] ?? '').trim();
+    const name2    = String(r[cOS.name2] ?? '').trim();
+    const writer   = String(r[cOS.writer] ?? '').trim();
+    const orders   = toNum(r[cOS.orders]);
+    const discount = toNum(r[cOS.discount]);
+
+    const k = normalize(code);
+
+    const col = colMap[k] || null;
+    const bal = balMap[k] || null;
+    const recQty = recMap[k] || 0;
+
+    // ك المخزون = الكمية من الأرصدة
+    const stock = bal ? bal.qty : 0;
+
+    // ك صافي بيع و المرجح من المجمع
+    const netSale  = col ? col.netSale : 0;
+    const weighted = col ? col.weighted : 0;
+
+    // إجمالي الكمية
+    const totalQty = stock + recQty;
+
+    // المطلوب
+    const required = netSale > totalQty ? (netSale - totalQty) : 0;
+
+    // أوفر استوك
+    const overStock = orders > required ? (orders - required) : 0;
+
+    // آخر خصم = المرجح من الأرصدة
+    const lastDiscount = bal ? bal.weighted : 0;
+
+    // الفرق = المرجح (من المجمع) - الخصم
+    const diff = weighted - discount;
+
+    // التحليل (نفس منطق الأوفر استوك العادي)
+    let analysis = '';
+    if(required === 0 && stock === 0) analysis = 'استوك عادي';
+    else if(required === 0 && stock > netSale) analysis = 'استوك للصنف';
+    else if(Math.abs(stock - netSale) <= Math.max(5, netSale * 0.1) && weighted > discount) analysis = 'استوك للصنف';
+    else if(overStock > 0) analysis = 'أوفر استوك';
+    else analysis = 'مراجعة';
+
+    return {
+      code, name, name2, writer, orders, discount,
+      stock, recQty, totalQty, netSale, required,
+      overStock, lastDiscount, weighted, diff, analysis,
+      matchedCol: !!col
+    };
+  });
+
+  // فلترة نفس الأوفر استوك العادي (diff > -2)
+  const filtered = result.filter(r => r.diff > -2);
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ أوفر استوك بالمرجعة: ${filtered.length} صف | ⏱️ ${duration}s`);
+
+  return filtered;
+},
+
+  /* ============================================================
    T-1) مطابقة طيبة كير — 3 ملفات
-   الملف 1 (الربط):     [كود طيبة][كود الفرع][الصنف][السعر][الخصم][الكمية]
-   الملف 2 (طيبة كير):  [الكود][الصنف][السعر][الخصم][الكمية]
-   الملف 3 (المجمع):    [الكود][الصنف]
-   
-   الناتج: كود طيبة كير | كود الفرع | الصنف | السعر | الخصم | الكمية
    ============================================================ */
 async runTaibaMatch(fileLink, fileTaiba, fileCollector){
   const startTime = performance.now();
@@ -1122,13 +1365,6 @@ async runTaibaMatch(fileLink, fileTaiba, fileCollector){
 
 /* ============================================================
    T-2) سحب طيبة كير — 4 ملفات (الطلبات اختياري)
-   الملف 1 (الربط):     [كود طيبة][كود الفرع][الصنف][السعر][الخصم][الكمية]
-   الملف 2 (طيبة كير):  [الكود][الصنف][الخصم][الكمية]
-   الملف 3 (المجمع):    [الكود][الصنف][ك مخزون][ك صافي بيع]
-   الملف 4 (الطلبات):   [الكود][الكمية][الصنف] — اختياري
-   
-   الناتج: كود طيبة | كود الفرع | الصنف | السعر | الخصم | الكمية |
-           ك مخزون | ك صافي بيع | ك الطلبات | إجمالي الكمية | المطلوب
    ============================================================ */
 async runTaibaPull(fileLink, fileTaiba, fileCollector, fileOrders){
   const startTime = performance.now();
