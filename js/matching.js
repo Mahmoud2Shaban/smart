@@ -1632,6 +1632,142 @@ async runMinStock(file, saleDays, minDays){
 },
 
 
+/* ============================================================
+   runTopDiscount — خصم أعلى
+   ============================================================ */
+async runTopDiscount(fileCollector, faxFiles){
+  const startTime = performance.now();
+
+  if(!faxFiles || !faxFiles.length){
+    throw new Error('❌ ارفع ملف فاكسات واحد على الأقل');
+  }
+
+  // ===== 1) قراءة المجمع =====
+  const dCol = await Excel.readFileAsArray(fileCollector);
+  const colRows = dCol.rows, colHeaders = dCol.headers;
+
+  if(colHeaders.length < 3){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 3 أعمدة: [الصنف، السعر، الخصم]. الموجود: ${colHeaders.length}`);
+  }
+  const cCol = { name: colHeaders[0], price: colHeaders[1], discount: colHeaders[2] };
+
+  // ===== 2) قراءة كل ملفات الفاكسات =====
+  const faxStores = [];
+  for(let i = 0; i < faxFiles.length; i++){
+    const f = faxFiles[i];
+    const storeName = f.name.replace(/\.(xlsx|xls|csv)$/i, '').trim();
+    try{
+      const d = await Excel.readFileAsArray(f);
+      if(d.headers.length < 3){
+        console.warn(`⚠️ ${storeName}: لا يحتوي على 3 أعمدة — تخطي`);
+        continue;
+      }
+      const c = { name: d.headers[0], price: d.headers[1], discount: d.headers[2] };
+      const items = d.rows.map(r=>({
+        name: String(r[c.name] ?? '').trim(),
+        price: toNum(r[c.price]),
+        discount: toNum(r[c.discount])
+      })).filter(x => x.name);
+
+      faxStores.push({ name: storeName, items });
+      console.log(`✅ ${storeName}: ${items.length} صنف`);
+    }catch(err){
+      console.error(`❌ ${storeName}: ${err.message}`);
+    }
+  }
+
+  if(!faxStores.length){
+    throw new Error('❌ لم يتم قراءة أي ملف فاكسات بنجاح');
+  }
+
+  console.log(`✅ تم قراءة ${faxStores.length} ملف فاكسات`);
+
+  // ===== 3) فهرس الفاكسات: الصنف → قائمة { store, price, discount } =====
+  const faxByItem = {};
+  faxStores.forEach(store=>{
+    store.items.forEach(it=>{
+      const key = normalize(it.name);
+      if(!key) return;
+      if(!faxByItem[key]) faxByItem[key] = [];
+      faxByItem[key].push({
+        store: store.name,
+        rawName: it.name,
+        price: it.price,
+        discount: it.discount
+      });
+    });
+  });
+
+  console.log(`🔎 فهرس الفاكسات: ${Object.keys(faxByItem).length} صنف فريد`);
+
+  // ===== 4) بناء النتيجة من المجمع =====
+  const result = colRows.map(r=>{
+    const name = String(r[cCol.name] ?? '').trim();
+    const price = toNum(r[cCol.price]);
+    const discount = toNum(r[cCol.discount]);
+
+    const key = normalize(name);
+    const faxList = key ? (faxByItem[key] || []) : [];
+
+    // إيجاد أعلى خصم في الفاكسات
+    let bestFax = null;
+    if(faxList.length){
+      bestFax = faxList.reduce((best, cur) => (cur.discount > best.discount ? cur : best), faxList[0]);
+    }
+
+    let faxName = '';
+    let faxPrice = 0;
+    let faxDiscount = 0;
+    let stores = '';
+
+    if(bestFax){
+      faxName = bestFax.rawName;
+      faxPrice = bestFax.price;
+      faxDiscount = bestFax.discount;
+
+      // لو خصم المجمع أعلى → "خصم الفرع"
+      if(discount >= faxDiscount){
+        stores = 'خصم الفرع';
+      } else {
+        // اسم المخزن صاحب أعلى خصم (لو أكثر من مخزن بنفس الخصم → نعرضهم كلهم)
+        const bestStores = faxList.filter(f => f.discount === bestFax.discount).map(f => f.store);
+        stores = bestStores.join(' | ');
+      }
+    } else {
+      // مفيش فاكسات لهذا الصنف → خصم الفرع
+      stores = 'خصم الفرع';
+    }
+
+    // الفرق = خصم المجمع - خصم الفاكس
+    const diff = discount - faxDiscount;
+
+    return {
+      colName: name,
+      colPrice: price,
+      colDiscount: discount,
+      faxName,
+      faxPrice,
+      faxDiscount,
+      diff,
+      stores,
+      matched: !!bestFax
+    };
+  });
+
+  // ترتيب: الفرق من الأكبر إلى الأصغر
+  result.sort((a,b) => (b.diff ?? -Infinity) - (a.diff ?? -Infinity));
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ خصم أعلى: ${result.length} صنف | ⏱️ ${duration}s`);
+
+  return {
+    rows: result,
+    total: result.length,
+    storesCount: faxStores.length
+  };
+},
+
+
 
   /* ============================================================
      اكتشاف أعمدة دقيق
