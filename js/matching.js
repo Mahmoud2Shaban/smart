@@ -1479,6 +1479,164 @@ async runTaibaPull(fileLink, fileTaiba, fileCollector, fileOrders){
 },
 
 
+
+/* ============================================================
+   runTaibaGeneralFilter — مصفر الجملة (طيبة كير)
+   ============================================================ */
+async runTaibaGeneralFilter(fileReceived, fileOrders, fileCollector, fileWhole, fileLink){
+  const startTime = performance.now();
+
+  const dCol = await Excel.readFileAsArray(fileCollector);
+  const collector = dCol.rows, colHeaders = dCol.headers;
+
+  const dWhole = await Excel.readFileAsArray(fileWhole);
+  const wholeRows = dWhole.rows, wholeHeaders = dWhole.headers;
+
+  const dLink = await Excel.readFileAsArray(fileLink);
+  const linkRows = dLink.rows, linkHeaders = dLink.headers;
+
+  const dRec = fileReceived ? await Excel.readFileAsArray(fileReceived) : { headers: [], rows: [] };
+  const received = dRec.rows, recHeaders = dRec.headers;
+
+  const dOrd = fileOrders ? await Excel.readFileAsArray(fileOrders) : { headers: [], rows: [] };
+  const orders = dOrd.rows, ordHeaders = dOrd.headers;
+
+  console.log('═══════════════════════════════════════');
+  console.log('📊 صفوف الربط:', linkRows.length);
+  console.log('📊 صفوف المجمع:', collector.length);
+  console.log('📊 صفوف الجملة:', wholeRows.length);
+  console.log('📊 صفوف الوارد:', received.length);
+  console.log('📊 صفوف الطلبات:', orders.length);
+  console.log('═══════════════════════════════════════');
+
+  if(colHeaders.length < 4){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 4 أعمدة: [الكود، الصنف، ك مخزون، ك صافي بيع]. الموجود: ${colHeaders.length}`);
+  }
+  if(wholeHeaders.length < 4){
+    throw new Error(`❌ ملف الجملة يجب أن يحتوي على 4 أعمدة: [الكود، المرجح، الكمية، الصنف]. الموجود: ${wholeHeaders.length}`);
+  }
+  if(linkHeaders.length < 4){
+    throw new Error(`❌ ملف الربط يجب أن يحتوي على 4 أعمدة: [كود طيبة، كود الفرع، الصنف، السعر]. الموجود: ${linkHeaders.length}`);
+  }
+  if(received.length && recHeaders.length < 3){
+    throw new Error(`❌ ملف الوارد يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]`);
+  }
+  if(orders.length && ordHeaders.length < 3){
+    throw new Error(`❌ ملف الطلبات يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]`);
+  }
+
+  const cCol   = { code: colHeaders[0], name: colHeaders[1], stock: colHeaders[2], netSale: colHeaders[3] };
+  const cWhole = { code: wholeHeaders[0], weighted: wholeHeaders[1], qty: wholeHeaders[2], name: wholeHeaders[3] };
+  const cLink  = { taibaCode: linkHeaders[0], branchCode: linkHeaders[1], name: linkHeaders[2], price: linkHeaders[3] };
+  const cRec   = received.length ? { code: recHeaders[0], qty: recHeaders[1], name: recHeaders[2] } : null;
+  const cOrd   = orders.length ? { code: ordHeaders[0], qty: ordHeaders[1], name: ordHeaders[2] } : null;
+
+  // فهرس المجمع: الكود → { name, stock, netSale }
+  const colMap = {};
+  collector.forEach(r=>{
+    const k = normalize(r[cCol.code]);
+    if(!k || colMap[k]) return;
+    colMap[k] = {
+      name: String(r[cCol.name] ?? '').trim(),
+      stock: toNum(r[cCol.stock]),
+      netSale: toNum(r[cCol.netSale])
+    };
+  });
+
+  // فهرس الوارد: الكود → مجموع الكميات
+  const recMap = {};
+  if(cRec){
+    received.forEach(r=>{
+      const k = normalize(r[cRec.code]);
+      if(k) recMap[k] = (recMap[k] || 0) + toNum(r[cRec.qty]);
+    });
+  }
+
+  // فهرس الطلبات: الكود → مجموع الكميات
+  const ordMap = {};
+  if(cOrd){
+    orders.forEach(r=>{
+      const k = normalize(r[cOrd.code]);
+      if(k) ordMap[k] = (ordMap[k] || 0) + toNum(r[cOrd.qty]);
+    });
+  }
+
+  // فهرس الجملة: الكود → { name, weighted, qty }
+  const wholeMap = {};
+  wholeRows.forEach(r=>{
+    const k = normalize(r[cWhole.code]);
+    if(!k || wholeMap[k]) return;
+    wholeMap[k] = {
+      name: String(r[cWhole.name] ?? '').trim(),
+      weighted: toNum(r[cWhole.weighted]),
+      qty: toNum(r[cWhole.qty])
+    };
+  });
+
+  console.log(`🔎 مجمع: ${Object.keys(colMap).length} | وارد: ${Object.keys(recMap).length} | طلبات: ${Object.keys(ordMap).length} | جملة: ${Object.keys(wholeMap).length}`);
+
+  // بناء النتيجة من ملف الربط
+  const result = linkRows.map(r=>{
+    const taibaCode  = String(r[cLink.taibaCode] ?? '').trim();
+    const branchCode = String(r[cLink.branchCode] ?? '').trim();
+    const linkName   = String(r[cLink.name] ?? '').trim();
+    const price      = toNum(r[cLink.price]);
+
+    const taibaKey  = normalize(taibaCode);
+    const branchKey = normalize(branchCode);
+
+    // المجمع: كود المجمع = كود الفرع
+    const col = colMap[branchKey] || null;
+    const name = col ? col.name : linkName;
+    const stock = col ? col.stock : 0;
+    const netSale = col ? col.netSale : 0;
+
+    // الوارد: كود الوارد = كود الفرع
+    const recQty = recMap[branchKey] || 0;
+
+    // الطلبات: كود الطلبات = كود الفرع
+    const ordQty = ordMap[branchKey] || 0;
+
+    // الجملة: كود الجملة = كود طيبة
+    const w = wholeMap[taibaKey] || null;
+    const wholeName = w ? w.name : '';
+    const wholeDiscount = w ? w.weighted : 0;
+    const wholeQty = w ? w.qty : 0;
+
+    // إجمالي الكمية
+    const totalQty = stock + recQty + ordQty;
+
+    // المطلوب
+    const required = netSale > totalQty ? (netSale - totalQty) : 0;
+
+    return {
+      taibaCode, branchCode, name, price,
+      stock, recQty, ordQty, totalQty, netSale, required,
+      wholeName, wholeDiscount, wholeQty
+    };
+  });
+
+  // ترتيب افتراضي: المطلوب تنازلياً
+  result.sort((a,b) => b.required - a.required);
+
+  // تصنيفات
+  // مصفر الجملة: المطلوب ≠ 0 + إجمالي الكمية ≤ 10
+  const masfar = result.filter(r => r.required !== 0 && r.totalQty <= 10);
+  // ترتيب: المطلوب تنازلياً، ثم إجمالي الكمية تصاعدياً
+  masfar.sort((a,b)=>{
+    if(b.required !== a.required) return b.required - a.required;
+    return a.totalQty - b.totalQty;
+  });
+
+  // هيصفر الجملة: المطلوب > 5 + إجمالي الكمية 11–2000
+  const هيسفر = result.filter(r => r.required > 5 && r.totalQty >= 11 && r.totalQty <= 2000);
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ إجمالي: ${result.length} | مصفر الجملة: ${masfar.length} | هيصفر الجملة: ${هيسفر.length} | ⏱️ ${duration}s`);
+
+  return { all: result, masfar, هيسفر };
+},
+
   /* ============================================================
    runDiscountDiff — فرق الخصومات بين ملفين
    ============================================================ */
