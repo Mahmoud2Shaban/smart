@@ -2362,6 +2362,7 @@ if(view === 'taiba-match'){
       <div class="sub-tabs" id="taibaModeTabs" style="margin-bottom:15px">
         <button class="active" data-mode="match"><i class="fas fa-code-compare"></i> مطابقة طيبة كير</button>
         <button data-mode="pull"><i class="fas fa-download"></i> سحب طيبة كير</button>
+        <button data-mode="general"><i class="fas fa-layer-group"></i> مصفر الجملة</button>
       </div>
       <div id="taibaContent"></div>
     </div>`;
@@ -2380,7 +2381,8 @@ if(view === 'taiba-match'){
 
   const renderMode = ()=>{
     if(currentMode === 'match') renderMatchMode();
-    else renderPullMode();
+    else if(currentMode === 'pull') renderPullMode();
+    else if(currentMode === 'general') renderGeneralMode();
   };
 
   /* ============ وضع 1: مطابقة طيبة كير ============ */
@@ -2652,6 +2654,194 @@ if(view === 'taiba-match'){
 
     render();
   };
+
+
+/* ============ وضع 3: مصفر الجملة ============ */
+const renderGeneralMode = ()=>{
+  content.innerHTML = `
+    <div class="card" style="background:#f8fafc">
+      <h3><i class="fas fa-layer-group"></i> مصفر الجملة — 5 ملفات</h3>
+      <p style="color:var(--muted);margin-bottom:15px">
+        <i class="fas fa-info-circle"></i> الملف 1 (الوارد) و 2 (الطلبات) اختياريان — الملفات 3، 4، 5 إلزامية
+      </p>
+
+      ${this.uploadZone('zoneTGFRec','الملف 1: الوارد (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-down-to-line')}
+      ${this.uploadZone('zoneTGFOrd','الملف 2: الطلبات (الكود، الكمية، الصنف) — اختياري', null, 'fa-arrow-up-from-line')}
+      ${this.uploadZone('zoneTGFCol','الملف 3: المجمع (الكود، الصنف، ك مخزون، ك صافي بيع) — إلزامي', null, 'fa-layer-group')}
+      ${this.uploadZone('zoneTGFWhole','الملف 4: الجملة (الكود، المرجح، الكمية، الصنف) — إلزامي', null, 'fa-boxes-stacked')}
+      ${this.uploadZone('zoneTGFLink','الملف 5: الربط (كود طيبة، كود الفرع، الصنف، السعر) — إلزامي', null, 'fa-link')}
+
+      <div class="action-row">
+        <button class="btn-primary" id="btnRunTGF"><i class="fas fa-calculator"></i> مصفر الجملة</button>
+        <button class="btn-ghost" id="btnClearTGF"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+      </div>
+
+      <div class="toolbar">
+        <button class="btn-primary" id="btnTGFAll" style="width:auto;background:#64748b"><i class="fas fa-list"></i> كل البيانات</button>
+        <button class="btn-primary" id="btnTGFMasfar" style="width:auto;background:#ef4444"><i class="fas fa-filter"></i> مصفر الجملة</button>
+        <button class="btn-primary" id="btnTGFHaysfar" style="width:auto;background:#f59e0b"><i class="fas fa-filter"></i> هيصفر الجملة</button>
+        <button class="btn-primary" id="exportTGF" style="width:auto"><i class="fas fa-file-excel"></i> تحميل Excel</button>
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="searchTGF" placeholder="🔍 بحث بالصنف أو الكود...">
+      </div>
+
+      <div id="tgfResults"></div>
+    </div>`;
+
+  this.wireUploadZones(['zoneTGFRec','zoneTGFOrd','zoneTGFCol','zoneTGFWhole','zoneTGFLink']);
+  let data = { all: [], masfar: [], هيسفر: [] };
+  let currentView = 'all';
+
+  const cols = [
+    { label:'كود طيبة', key:'taibaCode' },
+    { label:'كود الفرع', key:'branchCode' },
+    { label:'الصنف', key:'name' },
+    { label:'السعر', key:'price' },
+    { label:'ك مخزون', key:'stock' },
+    { label:'ك الوارد', key:'recQty' },
+    { label:'ك الطلبات', key:'ordQty' },
+    { label:'إجمالي الكمية', key:'totalQty' },
+    { label:'ك صافي بيع', key:'netSale' },
+    { label:'المطلوب', key:'required' },
+    { label:'صنف الجملة', key:'wholeName' },
+    { label:'خصم الجملة', key:'wholeDiscount' },
+    { label:'كمية الجملة', key:'wholeQty' }
+  ];
+
+  const renderTable = (rows, title, color) => {
+    if(!rows.length) return `<div style="text-align:center;padding:40px;color:var(--muted)"><i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i><p>${title} — لا توجد بيانات</p></div>`;
+
+    let tableRows = '';
+    rows.forEach((r, i)=>{
+      tableRows += `<tr><td>${i+1}</td>${cols.map(c=>{
+        let val = r[c.key];
+        if(val === null || val === undefined) val = '';
+        if(c.key === 'required' && val > 0) return `<td><span class="badge-miss"><i class="fas fa-arrow-trend-up"></i> ${val}</span></td>`;
+        if(c.key === 'required' && val === 0) return `<td><span class="badge-match"><i class="fas fa-equals"></i> 0</span></td>`;
+        return `<td>${val}</td>`;
+      }).join('')}</tr>`;
+    });
+
+    return `<h3 style="margin:15px 0;color:${color}"><i class="fas fa-table"></i> ${title} (${rows.length} صف)</h3>
+      <div class="table-wrap" style="max-height:70vh;overflow:auto">
+        <table><thead><tr><th>#</th>${cols.map(c=>`<th>${c.label}</th>`).join('')}</tr></thead>
+        <tbody>${tableRows}</tbody></table>
+      </div>`;
+  };
+
+  const getFilteredRows = (rows) => {
+    const q = normalize(document.getElementById('searchTGF')?.value || '');
+    if(!q) return rows;
+    return rows.filter(r =>
+      normalize(r.name || '').includes(q) ||
+      normalize(r.taibaCode || '').includes(q) ||
+      normalize(r.branchCode || '').includes(q) ||
+      normalize(r.wholeName || '').includes(q)
+    );
+  };
+
+  const render = () => {
+    if(!data.all.length && !data.masfar.length && !data.هيسفر.length){
+      document.getElementById('tgfResults').innerHTML = `
+        <div style="text-align:center;padding:40px;color:var(--muted)">
+          <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+          <p>لا توجد بيانات — ارفع الملفات واضغط "مصفر الجملة"</p>
+        </div>`;
+      return;
+    }
+
+    const total = data.all.length;
+    const masfarCount = data.masfar.length;
+    const haysfarCount = data.هيسفر.length;
+
+    let html = `<div class="stats-grid" style="margin:15px 0">
+      <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي</div></div>
+      <div class="stat-card"><i class="fas fa-filter" style="color:var(--danger)"></i><div class="stat-num" style="color:var(--danger)">${masfarCount}</div><div class="stat-label">مصفر الجملة</div></div>
+      <div class="stat-card"><i class="fas fa-filter" style="color:var(--accent)"></i><div class="stat-num" style="color:var(--accent)">${haysfarCount}</div><div class="stat-label">هيصفر الجملة</div></div>
+    </div>`;
+
+    if(currentView === 'all'){
+      const filtered = getFilteredRows(data.all);
+      html += renderTable(filtered, 'جميع البيانات', 'var(--primary)');
+    } else if(currentView === 'masfar'){
+      const filtered = getFilteredRows(data.masfar);
+      html += renderTable(filtered, 'مصفر الجملة (المطلوب ≠ 0 + إجمالي ≤ 10)', 'var(--danger)');
+    } else if(currentView === 'haysfar'){
+      const filtered = getFilteredRows(data.هيسفر);
+      html += renderTable(filtered, 'هيصفر الجملة (المطلوب > 5 + إجمالي 11–2000)', 'var(--accent)');
+    }
+
+    document.getElementById('tgfResults').innerHTML = html;
+
+    ['btnTGFAll','btnTGFMasfar','btnTGFHaysfar'].forEach(id=>{
+      const btn = document.getElementById(id);
+      if(btn) btn.onclick = () => {
+        currentView = id === 'btnTGFAll' ? 'all' : id === 'btnTGFMasfar' ? 'masfar' : 'haysfar';
+        render();
+      };
+    });
+  };
+
+  render();
+
+  document.getElementById('searchTGF').oninput = render;
+
+  document.getElementById('btnRunTGF').onclick = async ()=>{
+    if(!this._check('upload_files')) return;
+    const btn = document.getElementById('btnRunTGF');
+    const zRec   = document.getElementById('zoneTGFRec');
+    const zOrd   = document.getElementById('zoneTGFOrd');
+    const zCol   = document.getElementById('zoneTGFCol');
+    const zWhole = document.getElementById('zoneTGFWhole');
+    const zLink  = document.getElementById('zoneTGFLink');
+
+    if(!zCol._file){ showToast('❌ ملف المجمع إلزامي','error'); zCol.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(!zWhole._file){ showToast('❌ ملف الجملة إلزامي','error'); zWhole.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+    if(!zLink._file){ showToast('❌ ملف الربط إلزامي','error'); zLink.scrollIntoView({behavior:'smooth',block:'center'}); return; }
+
+    setLoading(btn, true);
+    try{
+      data = await Matching.runTaibaGeneralFilter(
+        zRec._file, zOrd._file, zCol._file, zWhole._file, zLink._file
+      );
+      Permissions.log('taiba_general_filter', {system: 'taiba_match', total: data.all.length});
+      currentView = 'all';
+      render();
+      showToast(`تم الحساب: ${data.all.length} صنف (مصفر ${data.masfar.length} / هيصفر ${data.هيسفر.length})`, 'success');
+    }catch(err){
+      console.error('❌ خطأ:', err);
+      showToast(err.message || 'حدث خطأ','error');
+    }
+    setLoading(btn, false);
+  };
+
+  document.getElementById('btnClearTGF').onclick = async ()=>{
+    if(!this._check('clear_data')) return;
+    if(await confirmModal('حذف','حذف بيانات مصفر الجملة؟')){
+      data = { all: [], masfar: [], هيسفر: [] };
+      document.getElementById('tgfResults').innerHTML = '';
+      Excel.resetAllZones();
+      showToast('تم الحذف','success');
+      render();
+    }
+  };
+
+  document.getElementById('exportTGF').onclick = ()=>{
+    if(!this._check('export_excel')) return;
+    let exportRows = [], title = 'مصفر الجملة';
+    if(currentView === 'all'){ exportRows = getFilteredRows(data.all); title = 'جميع البيانات'; }
+    else if(currentView === 'masfar'){ exportRows = getFilteredRows(data.masfar); title = 'مصفر الجملة'; }
+    else if(currentView === 'haysfar'){ exportRows = getFilteredRows(data.هيسفر); title = 'هيصفر الجملة'; }
+
+    if(!exportRows.length){ showToast('لا توجد بيانات','error'); return; }
+    const out = exportRows.map(r=>{ const o = {}; cols.forEach(c => { o[c.label] = r[c.key] ?? ''; }); return o; });
+    Excel.download(out, `${title}.xlsx`, title);
+  };
+};
+
+
 
   renderMode();
   return;
