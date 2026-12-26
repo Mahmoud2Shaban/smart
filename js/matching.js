@@ -1482,6 +1482,7 @@ async runTaibaPull(fileLink, fileTaiba, fileCollector, fileOrders){
 
 /* ============================================================
    runTaibaGeneralFilter — مصفر الجملة (طيبة كير)
+
    ============================================================ */
 async runTaibaGeneralFilter(fileReceived, fileOrders, fileCollector, fileWhole, fileLink){
   const startTime = performance.now();
@@ -1924,6 +1925,169 @@ async runTopDiscount(fileCollector, faxFiles){
     storesCount: faxStores.length
   };
 },
+
+/* ============================================================
+   runOrdersZero — مصفر الطلبات (4 ملفات)
+   ============================================================ */
+async runOrdersZero(fileWarid, fileOrders, fileCollector, fileMokarrar){
+  const startTime = performance.now();
+  console.log('═══════════════════════════════════════');
+  console.log('🧮 مصفر الطلبات — بدء المعالجة');
+
+  // ===== 1) المجمع (إجباري) =====
+  if(!fileCollector) throw new Error('❌ يجب رفع ملف المجمع (إجباري)');
+  const dCol = await Excel.readFileAsArray(fileCollector);
+  const collector = dCol.rows, colHeaders = dCol.headers;
+  if(colHeaders.length < 4){
+    throw new Error(`❌ ملف المجمع يجب أن يحتوي على 4 أعمدة: [الكود، الصنف، ك مخزون، ك صافي بيع]. الموجود: ${colHeaders.length}`);
+  }
+  const cCol = {
+    code:    colHeaders[0],
+    name:    colHeaders[1],
+    stock:   colHeaders[2],
+    netSale: colHeaders[3]
+  };
+
+  // ===== 2) المكرر (إجباري) =====
+  if(!fileMokarrar) throw new Error('❌ يجب رفع ملف المكرر (إجباري)');
+  const dMok = await Excel.readFileAsArray(fileMokarrar);
+  const mokRows = dMok.rows, mokHeaders = dMok.headers;
+  if(mokHeaders.length < 5){
+    throw new Error(`❌ ملف المكرر يجب أن يحتوي على 5 أعمدة: [الصنف، المورد، الكاتب، الكمية، الخصم]. الموجود: ${mokHeaders.length}`);
+  }
+  const cMok = {
+    name:     mokHeaders[0],
+    supplier: mokHeaders[1],
+    writer:   mokHeaders[2],
+    qty:      mokHeaders[3],
+    discount: mokHeaders[4]
+  };
+
+  // ===== 3) الوارد (اختياري) =====
+  let warid = [], cWarid = null;
+  if(fileWarid){
+    const dWar = await Excel.readFileAsArray(fileWarid);
+    warid = dWar.rows;
+    const warHeaders = dWar.headers;
+    if(warHeaders.length < 3){
+      throw new Error(`❌ ملف الوارد يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]. الموجود: ${warHeaders.length}`);
+    }
+    cWarid = { code: warHeaders[0], qty: warHeaders[1], name: warHeaders[2] };
+  }
+
+  // ===== 4) الطلبات (اختياري) =====
+  let orders = [], cOrd = null;
+  if(fileOrders){
+    const dOrd = await Excel.readFileAsArray(fileOrders);
+    orders = dOrd.rows;
+    const ordHeaders = dOrd.headers;
+    if(ordHeaders.length < 3){
+      throw new Error(`❌ ملف الطلبات يجب أن يحتوي على 3 أعمدة: [الكود، الكمية، الصنف]. الموجود: ${ordHeaders.length}`);
+    }
+    cOrd = { code: ordHeaders[0], qty: ordHeaders[1], name: ordHeaders[2] };
+  }
+
+  console.log(`📊 مجمع: ${collector.length} | مكرر: ${mokRows.length} | وارد: ${warid.length} | طلبات: ${orders.length}`);
+
+  // ===== 5) فهرس الوارد: الكود → مجموع الكميات =====
+  const waridMap = {};
+  if(cWarid){
+    warid.forEach(r=>{
+      const k = normalize(r[cWarid.code]);
+      if(k) waridMap[k] = (waridMap[k] || 0) + toNum(r[cWarid.qty]);
+    });
+  }
+
+  // ===== 6) فهرس الطلبات: الكود → مجموع الكميات =====
+  const ordersMap = {};
+  if(cOrd){
+    orders.forEach(r=>{
+      const k = normalize(r[cOrd.code]);
+      if(k) ordersMap[k] = (ordersMap[k] || 0) + toNum(r[cOrd.qty]);
+    });
+  }
+
+  // ===== 7) فهرس المكرر: الصنف (مطبع) → بيانات مجمعة =====
+  const mokMap = {};
+  mokRows.forEach(r=>{
+    const rawName = String(r[cMok.name] ?? '').trim();
+    if(!rawName) return;
+    const k = normalize(rawName);
+    if(!k) return;
+
+    if(!mokMap[k]){
+      mokMap[k] = {
+        name: rawName,
+        supplier: String(r[cMok.supplier] ?? '').trim(),
+        writer:   String(r[cMok.writer] ?? '').trim(),
+        qty: 0,
+        discount: 0
+      };
+    } else {
+      if(!mokMap[k].supplier) mokMap[k].supplier = String(r[cMok.supplier] ?? '').trim();
+      if(!mokMap[k].writer)   mokMap[k].writer   = String(r[cMok.writer] ?? '').trim();
+    }
+    mokMap[k].qty      += toNum(r[cMok.qty]);
+    mokMap[k].discount += toNum(r[cMok.discount]);
+  });
+
+  console.log(`🔎 مكرر: ${Object.keys(mokMap).length} | وارد: ${Object.keys(waridMap).length} | طلبات: ${Object.keys(ordersMap).length}`);
+
+  // ===== 8) بناء النتيجة من المجمع =====
+  let matchedMok = 0;
+  const result = collector.map(r=>{
+    const code    = String(r[cCol.code] ?? '').trim();
+    const name    = String(r[cCol.name] ?? '').trim();
+    const stock   = toNum(r[cCol.stock]);
+    const netSale = toNum(r[cCol.netSale]);
+
+    const codeKey = normalize(code);
+
+    const waridQty  = waridMap[codeKey]  || 0;   // لو مفيش وارد = 0
+    const ordersQty = ordersMap[codeKey] || 0;   // لو مفيش طلبات = 0
+    const totalQty  = stock + waridQty + ordersQty;
+
+    // المطلوب = لو ك صافي بيع > إجمالي الكمية → الفرق، وإلا 0
+    const required  = netSale > totalQty ? (netSale - totalQty) : 0;
+
+    const mok = mokMap[normalize(name)] || null;
+    if(mok) matchedMok++;
+
+    return {
+      code,
+      name,
+      stock,
+      waridQty,
+      ordersQty,
+      totalQty,
+      netSale,
+      required,
+      mokName:     mok ? mok.name     : '',
+      supplier:    mok ? mok.supplier : '',
+      writer:      mok ? mok.writer   : '',
+      mokQty:      mok ? mok.qty      : 0,
+      mokDiscount: mok ? mok.discount : 0,
+      matchedMok:  !!mok
+    };
+  });
+
+  // ترتيب افتراضي: المطلوب تنازلياً
+  result.sort((a, b) => b.required - a.required);
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ مصفر الطلبات: ${result.length} صنف | مكرر مطبّق: ${matchedMok} | ⏱️ ${duration}s`);
+
+  return {
+    rows: result,
+    total: result.length,
+    matchedMok,
+    hasWarid: !!fileWarid,
+    hasOrders: !!fileOrders
+  };
+},
+
+
+
 
 
 
