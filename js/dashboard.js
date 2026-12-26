@@ -80,6 +80,7 @@ if(view === 'items-match'){
         <button data-mode="discount-diff"><i class="fas fa-percent"></i> فرق الخصومات</button>
         <button data-mode="min-stock"><i class="fas fa-boxes-stacked"></i> الحد الأدنى</button>
         <button data-mode="top-discount"><i class="fas fa-trophy"></i> خصم أعلى</button>
+        <button data-mode="orders-zero"><i class="fas fa-eraser"></i> مصفر الطلبات</button>
       </div>
       <div id="matchContent"></div>
     </div>`;
@@ -111,6 +112,7 @@ if(view === 'items-match'){
     else if(currentMode === 'discount-diff') renderDiscountDiffMode();
     else if(currentMode === 'min-stock') renderMinStockMode();
     else if(currentMode === 'top-discount') renderTopDiscountMode();
+    else if(currentMode === 'orders-zero') renderOrdersZeroMode();   // ← مصفر الطلبات
   };
 
   /* ============ وضع 1: رفع جميع المخازن ============ */
@@ -1098,6 +1100,248 @@ const renderTopDiscountMode = ()=>{
     }));
 
     Excel.download(out, 'خصم_أعلى.xlsx', 'خصم أعلى');
+  };
+
+  render();
+};
+
+/* ============ وضع 6: مصفر الطلبات ============ */
+const renderOrdersZeroMode = ()=>{
+  content.innerHTML = `
+    <div class="card" style="background:#f8fafc">
+      <h3><i class="fas fa-eraser"></i> مصفر الطلبات</h3>
+
+      ${this.uploadZone('zoneWaridOZ','1) ملف الوارد — اختياري (الكود، الكمية، الصنف)', null, 'fa-arrow-down-to-line')}
+      ${this.uploadZone('zoneOrdersOZ','2) ملف الطلبات — اختياري (الكود، الكمية، الصنف)', null, 'fa-arrow-up-from-line')}
+      ${this.uploadZone('zoneCollectorOZ','3) ملف المجمع — إجباري (الكود، الصنف، ك مخزون، ك صافي بيع)', null, 'fa-layer-group')}
+      ${this.uploadZone('zoneMokarrarOZ','4) ملف المكرر — إجباري (الصنف، المورد، الكاتب، الكمية، الخصم)', null, 'fa-copy')}
+
+      <div class="action-row">
+        <button class="btn-primary" id="btnRunOrdersZero"><i class="fas fa-eraser"></i> مصفر الطلبات</button>
+        <button class="btn-ghost" id="btnClearOrdersZero"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        <button class="btn-primary" id="btnExportOrdersZero" style="width:auto" disabled><i class="fas fa-file-excel"></i> تحميل Excel</button>
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="searchOrdersZero" placeholder="🔍 بحث بالكود أو الصنف أو المورد أو الكاتب...">
+        <select id="sortOrdersZero">
+          <option value="required-desc"> المطلوب (تنازلي)</option>
+          <option value="required-asc"> المطلوب (تصاعدي)</option>
+          <option value="code"> الكود</option>
+          <option value="stock"> ك مخزون</option>
+          <option value="totalQty"> إجمالي الكمية</option>
+          <option value="all">بدون ترتيب</option>
+        </select>
+        <select id="filterOrdersZero">
+          <option value="all">كل الأصناف</option>
+          <option value="need">تحتاج طلب (المطلوب > 0)</option>
+          <option value="ok">مصفّر (المطلوب = 0)</option>
+          <option value="mok">لها مكرر فقط</option>
+          <option value="noMok">بدون مكرر</option>
+        </select>
+      </div>
+
+      <div id="ordersZeroResults"></div>
+    </div>`;
+
+  this.wireUploadZones(['zoneWaridOZ','zoneOrdersOZ','zoneCollectorOZ','zoneMokarrarOZ']);
+
+  let ozData = [];
+  let ozPage = 1;
+  const OZ_PER_PAGE = 100;
+
+  const pick = (zoneId)=> document.getElementById(zoneId)?.querySelector('input[type=file]')?.files?.[0] || null;
+  const getFiles = ()=>({
+    warid:     pick('zoneWaridOZ'),
+    orders:    pick('zoneOrdersOZ'),
+    collector: pick('zoneCollectorOZ'),
+    mokarrar:  pick('zoneMokarrarOZ')
+  });
+
+  const render = ()=>{
+    const q = normalize(document.getElementById('searchOrdersZero').value);
+    const sort = document.getElementById('sortOrdersZero').value;
+    const flt = document.getElementById('filterOrdersZero').value;
+
+    let rows = ozData.filter(r=>{
+      if(!q) return true;
+      return normalize(r.code).includes(q) ||
+             normalize(r.name).includes(q) ||
+             normalize(r.supplier).includes(q) ||
+             normalize(r.writer).includes(q) ||
+             normalize(r.mokName).includes(q);
+    });
+
+    if(flt === 'need') rows = rows.filter(r=>r.required > 0);
+    else if(flt === 'ok') rows = rows.filter(r=>r.required === 0);
+    else if(flt === 'mok') rows = rows.filter(r=>r.matchedMok);
+    else if(flt === 'noMok') rows = rows.filter(r=>!r.matchedMok);
+
+    if(sort === 'required-desc') rows = [...rows].sort((a,b)=>b.required - a.required);
+    else if(sort === 'required-asc') rows = [...rows].sort((a,b)=>a.required - b.required);
+    else if(sort === 'code') rows = [...rows].sort((a,b)=>String(a.code).localeCompare(String(b.code), 'ar'));
+    else if(sort === 'stock') rows = [...rows].sort((a,b)=>b.stock - a.stock);
+    else if(sort === 'totalQty') rows = [...rows].sort((a,b)=>b.totalQty - a.totalQty);
+
+    const total = ozData.length;
+    const needCount = ozData.filter(r=>r.required > 0).length;
+    const zeroCount = ozData.filter(r=>r.required === 0).length;
+    const mokCount = ozData.filter(r=>r.matchedMok).length;
+    const totalNeed = ozData.reduce((s,r)=>s + r.required, 0);
+
+    if(!rows.length){
+      document.getElementById('ordersZeroResults').innerHTML = `
+        <div style="text-align:center;padding:40px;color:var(--muted)">
+          <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+          <p>${total ? 'لا توجد نتائج' : 'ارفع الملفات واضغط "مصفر الطلبات"'}</p>
+        </div>`;
+      return;
+    }
+
+    const totalPages = Math.ceil(rows.length / OZ_PER_PAGE);
+    if(ozPage > totalPages) ozPage = totalPages;
+    const startIdx = (ozPage - 1) * OZ_PER_PAGE;
+    const pageRows = rows.slice(startIdx, startIdx + OZ_PER_PAGE);
+
+    let tableRows = '';
+    pageRows.forEach((r, i)=>{
+      const idx = startIdx + i + 1;
+      const reqCls = r.required > 0 ? 'badge-miss' : 'badge-match';
+      const mokBadge = r.matchedMok
+        ? `<span class="badge-match" style="font-size:11px"><i class="fas fa-check"></i></span>`
+        : `<span class="badge-miss" style="font-size:11px"><i class="fas fa-times"></i></span>`;
+
+      tableRows += `<tr>
+        <td>${idx}</td>
+        <td>${r.code || ''}</td>
+        <td>${r.name || ''}</td>
+        <td>${r.stock ?? 0}</td>
+        <td>${r.waridQty ?? 0}</td>
+        <td>${r.ordersQty ?? 0}</td>
+        <td>${r.totalQty ?? 0}</td>
+        <td>${r.netSale ?? 0}</td>
+        <td><span class="${reqCls}" style="min-width:60px;display:inline-flex;justify-content:center">${r.required ?? 0}</span></td>
+        <td>${mokBadge}</td>
+        <td>${r.mokName || '—'}</td>
+        <td>${r.supplier || '—'}</td>
+        <td>${r.writer || '—'}</td>
+        <td>${r.mokQty ?? 0}</td>
+        <td>${r.mokDiscount ?? 0}</td>
+      </tr>`;
+    });
+
+    document.getElementById('ordersZeroResults').innerHTML = `
+      <div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي الأصناف</div></div>
+        <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:#e67e22"></i><div class="stat-num" style="color:#e67e22">${needCount}</div><div class="stat-label">تحتاج طلب</div></div>
+        <div class="stat-card"><i class="fas fa-circle-check" style="color:#27ae60"></i><div class="stat-num" style="color:#27ae60">${zeroCount}</div><div class="stat-label">مصفّر</div></div>
+        <div class="stat-card"><i class="fas fa-copy" style="color:#3498db"></i><div class="stat-num" style="color:#3498db">${mokCount}</div><div class="stat-label">لها مكرر</div></div>
+        <div class="stat-card"><i class="fas fa-calculator" style="color:#8e44ad"></i><div class="stat-num" style="color:#8e44ad">${totalNeed}</div><div class="stat-label">إجمالي المطلوب</div></div>
+      </div>
+      <div style="margin:10px 0;color:var(--muted);font-size:13px">
+        <i class="fas fa-info-circle"></i> يُعرض ${pageRows.length} من ${rows.length} صف
+      </div>
+      <div class="table-wrap" style="max-height:70vh;overflow:auto">
+        <table>
+          <thead><tr>
+            <th>#</th>
+            <th>الكود</th>
+            <th>صنف المجمع</th>
+            <th>ك مخزون</th>
+            <th>ك الوارد</th>
+            <th>ك الطلبات</th>
+            <th>إجمالي الكمية</th>
+            <th>ك صافي البيع</th>
+            <th>المطلوب</th>
+            <th>مكرر</th>
+            <th>صنف المكرر</th>
+            <th>المورد</th>
+            <th>الكاتب</th>
+            <th>كمية المكرر</th>
+            <th>خصم المكرر</th>
+          </tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+      ${totalPages > 1 ? `
+        <div style="display:flex;justify-content:center;gap:8px;margin:15px 0;flex-wrap:wrap">
+          <button class="btn-ghost" onclick="window.__ozGoto(1)" ${ozPage===1?'disabled':''}>⏮</button>
+          <button class="btn-ghost" onclick="window.__ozGoto(${Math.max(1,ozPage-1)})" ${ozPage===1?'disabled':''}>◀</button>
+          <span style="padding:8px 14px;background:#eaf4ff;border-radius:8px;font-weight:bold">صفحة ${ozPage} من ${totalPages}</span>
+          <button class="btn-ghost" onclick="window.__ozGoto(${Math.min(totalPages,ozPage+1)})" ${ozPage===totalPages?'disabled':''}>▶</button>
+          <button class="btn-ghost" onclick="window.__ozGoto(${totalPages})" ${ozPage===totalPages?'disabled':''}>⏭</button>
+        </div>` : ''}`;
+  };
+
+  window.__ozGoto = (p)=>{ ozPage = p; render(); };
+
+  document.getElementById('searchOrdersZero').oninput = ()=>{ ozPage = 1; render(); };
+  document.getElementById('sortOrdersZero').onchange = ()=>{ ozPage = 1; render(); };
+  document.getElementById('filterOrdersZero').onchange = ()=>{ ozPage = 1; render(); };
+
+  document.getElementById('btnRunOrdersZero').onclick = async ()=>{
+    const btn = document.getElementById('btnRunOrdersZero');
+    const files = getFiles();
+    if(!files.collector){ showToast('❌ يجب رفع ملف المجمع (إجباري)','error'); return; }
+    if(!files.mokarrar){ showToast('❌ يجب رفع ملف المكرر (إجباري)','error'); return; }
+
+    setLoading(btn, true);
+    try{
+      const res = await Matching.runOrdersZero(files.warid, files.orders, files.collector, files.mokarrar);
+      ozData = res.rows;
+      ozPage = 1;
+      render();
+      document.getElementById('btnExportOrdersZero').disabled = false;
+      showToast(`✅ تم تصفير الطلبات: ${res.total} صنف — مكرر مطبّق: ${res.matchedMok}`,'success');
+    }catch(err){
+      console.error(err);
+      showToast(err.message || 'حدث خطأ','error');
+    }
+    setLoading(btn, false);
+  };
+
+  document.getElementById('btnClearOrdersZero').onclick = async ()=>{
+    if(await confirmModal('حذف','هل تريد حذف كل البيانات والملفات؟')){
+      ozData = [];
+      ozPage = 1;
+      ['zoneWaridOZ','zoneOrdersOZ','zoneCollectorOZ','zoneMokarrarOZ'].forEach(z=>{
+        const inp = document.getElementById(z)?.querySelector('input[type=file]');
+        if(inp) inp.value = '';
+        const nameEl = document.getElementById(z)?.querySelector('.file-name');
+        if(nameEl) nameEl.innerHTML = '';
+        const infoEl = document.getElementById(z)?.querySelector('.file-info');
+        if(infoEl) infoEl.textContent = '';
+      });
+      document.getElementById('searchOrdersZero').value = '';
+      document.getElementById('sortOrdersZero').value = 'required-desc';
+      document.getElementById('filterOrdersZero').value = 'all';
+      document.getElementById('btnExportOrdersZero').disabled = true;
+      document.getElementById('ordersZeroResults').innerHTML = '';
+      showToast('🗑️ تم حذف البيانات','success');
+    }
+  };
+
+  document.getElementById('btnExportOrdersZero').onclick = ()=>{
+    if(!ozData.length){ showToast('لا توجد بيانات للتصدير','error'); return; }
+
+    const out = ozData.map(r=>({
+      'الكود': r.code,
+      'صنف المجمع': r.name,
+      'ك مخزون': r.stock,
+      'ك الوارد': r.waridQty,
+      'ك الطلبات': r.ordersQty,
+      'إجمالي الكمية': r.totalQty,
+      'ك صافي البيع': r.netSale,
+      'المطلوب': r.required,
+      'صنف المكرر': r.mokName,
+      'المورد': r.supplier,
+      'الكاتب': r.writer,
+      'كمية المكرر': r.mokQty,
+      'خصم المكرر': r.mokDiscount
+    }));
+
+    Excel.download(out, `مصفر_الطلبات_${new Date().toISOString().slice(0,10)}.xlsx`, 'مصفر الطلبات');
+    showToast('📥 تم تصدير الملف','success');
   };
 
   render();
