@@ -2086,7 +2086,173 @@ async runOrdersZero(fileWarid, fileOrders, fileCollector, fileMokarrar){
   };
 },
 
+/* ============================================================
+   runItemsDiff — فرق الأصناف (ملفين)
+   ============================================================ */
+async runItemsDiff(fileBranch, fileOther){
+  const startTime = performance.now();
+  console.log('═══════════════════════════════════════');
+  console.log('🔍 فرق الأصناف — بدء المعالجة');
 
+  if(!fileBranch) throw new Error('❌ يجب رفع ملف الفرع (إجباري)');
+  if(!fileOther)  throw new Error('❌ يجب رفع ملف الفرع الآخر (إجباري)');
+
+  // ===== 1) قراءة الملفين =====
+  const dB = await Excel.readFileAsArray(fileBranch);
+  const dO = await Excel.readFileAsArray(fileOther);
+
+  if(dB.headers.length < 2){
+    throw new Error(`❌ ملف الفرع يجب أن يحتوي على عمودين: [الصنف، السعر]. الموجود: ${dB.headers.length}`);
+  }
+  if(dO.headers.length < 2){
+    throw new Error(`❌ ملف الفرع الآخر يجب أن يحتوي على عمودين: [الصنف، السعر]. الموجود: ${dO.headers.length}`);
+  }
+
+  const cB = { name: dB.headers[0], price: dB.headers[1] };
+  const cO = { name: dO.headers[0], price: dO.headers[1] };
+
+  const branchRows = dB.rows;
+  const otherRows  = dO.rows;
+
+  console.log(`📊 فرع: ${branchRows.length} | فرع آخر: ${otherRows.length}`);
+
+  /* ---------- دوال تطبيع مساعدة (نسخة متسامحة) ---------- */
+  const removeExtras = (s)=>{
+    if(!s) return '';
+    let t = ' ' + s + ' ';
+    const extras = ['س ج','سج','س ق','سق','س.ج','س.ق','جديد','جديده','جديدة',
+      'قديم','قديمه','قديمة','اقراص','اقرص','قرص','أقراص',
+      'كبسول','كبسوله','كبسولة','كبسولات','امبول','امبوله','امبولة','امبولات',
+      'عرض','عروض','سعر','جنيه','جنية','جنيهًا'];
+    extras.forEach(w => {
+      t = t.replace(new RegExp(`\\s${w.trim()}\\s`, 'gi'), ' ');
+    });
+    return t.replace(/\s+/g,' ').trim();
+  };
+  const stripNumbers = (s)=> s.replace(/\d+(?:\.\d+)?/g,' ').replace(/\s+/g,' ').trim();
+  const fullClean = (str)=> removeExtras(normalize(String(str ?? '')));
+  const noNumKey   = (str)=> stripNumbers(fullClean(str));
+
+  /* ============ 2) فهرس الملف الثاني (الفرع الآخر) ============ */
+  const otherByFull  = {};   // مفتاح تام
+  const otherByNoNum = {};   // مفتاح بدون أرقام
+
+  otherRows.forEach(r=>{
+    const name = String(r[cO.name] ?? '').trim();
+    if(!name) return;
+    const fullKey = fullClean(name);
+    const nnKey   = noNumKey(name);
+    if(!fullKey) return;
+
+    const data = {
+      name,
+      price: toNum(r[cO.price]),
+      rawRow: r
+    };
+
+    if(!otherByFull[fullKey]) otherByFull[fullKey] = data;
+    if(nnKey && !otherByNoNum[nnKey]) otherByNoNum[nnKey] = data;
+  });
+
+  console.log(`🔎 فهرس الفرع الآخر: ${Object.keys(otherByFull).length} (بدون أرقام: ${Object.keys(otherByNoNum).length})`);
+
+  /* ============ 3) بحث متسامح ============ */
+  const findInOther = (name)=>{
+    const fullKey = fullClean(name);
+    if(fullKey && otherByFull[fullKey]) return otherByFull[fullKey];
+    const nnKey = noNumKey(name);
+    if(nnKey && otherByNoNum[nnKey]) return otherByNoNum[nnKey];
+    return null;
+  };
+
+  /* ============ 4) بناء النتيجة من الملف الأول ============ */
+  const usedOther = new Set();
+  const result = [];
+
+  let matched = 0;          // مطابق
+  let onlyBranch = 0;       // موجود في الأول فقط → غير مطابق للفرع الآخر
+  let onlyOther = 0;        // موجود في الثاني فقط → غير مطابق للفرع
+
+  branchRows.forEach(r=>{
+    const name  = String(r[cB.name] ?? '').trim();
+    const price = toNum(r[cB.price]);
+    if(!name) return;
+
+    const found = findInOther(name);
+
+    if(found){
+      matched++;
+      usedOther.add(fullClean(name));
+      usedOther.add(noNumKey(name));
+      result.push({
+        branchName: name,
+        branchPrice: price,
+        otherName:  found.name,
+        otherPrice: found.price,
+        diff:       '',                       // لا فرق
+        status:     'مطابق',
+        _matched:   true
+      });
+    } else {
+      onlyBranch++;
+      result.push({
+        branchName: name,
+        branchPrice: price,
+        otherName:  '_____',
+        otherPrice: '_____',
+        diff:       '',
+        status:     'غير مطابق للفرع الآخر',
+        _matched:   false
+      });
+    }
+  });
+
+  /* ============ 5) إضافة الأصناف الموجودة في الثاني فقط ============ */
+  otherRows.forEach(r=>{
+    const name  = String(r[cO.name] ?? '').trim();
+    const price = toNum(r[cO.price]);
+    if(!name) return;
+
+    const fullKey = fullClean(name);
+    const nnKey   = noNumKey(name);
+
+    if((fullKey && usedOther.has(fullKey)) || (nnKey && usedOther.has(nnKey))) return;
+    if(fullKey) usedOther.add(fullKey);
+    if(nnKey)   usedOther.add(nnKey);
+
+    onlyOther++;
+    result.push({
+      branchName: '_____',
+      branchPrice: '_____',
+      otherName:  name,
+      otherPrice: price,
+      diff:       name,                    // ✅ اسم الصنف الموجود في الفرع الآخر
+      status:     'غير مطابق للفرع',
+      _matched:   false
+    });
+  });
+
+  /* ============ 6) ترتيب: مطابق → غير مطابق للفرع الآخر → غير مطابق للفرع ============ */
+  const order = { 'مطابق': 0, 'غير مطابق للفرع الآخر': 1, 'غير مطابق للفرع': 2 };
+  result.sort((a,b)=>{
+    const oa = order[a.status] ?? 3;
+    const ob = order[b.status] ?? 3;
+    if(oa !== ob) return oa - ob;
+    return String(a.branchName || a.otherName).localeCompare(String(b.branchName || b.otherName), 'ar');
+  });
+
+  const duration = ((performance.now() - startTime) / 1000).toFixed(2);
+  console.log(`✅ فرق الأصناف: ${result.length} صنف | مطابق: ${matched} | في الفرع فقط: ${onlyBranch} | في الآخر فقط: ${onlyOther} | ⏱️ ${duration}s`);
+
+  return {
+    rows: result,
+    total: result.length,
+    matched,
+    onlyBranch,
+    onlyOther,
+    duration
+  };
+},
 
 
 
