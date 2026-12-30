@@ -81,6 +81,7 @@ if(view === 'items-match'){
         <button data-mode="min-stock"><i class="fas fa-boxes-stacked"></i> الحد الأدنى</button>
         <button data-mode="top-discount"><i class="fas fa-trophy"></i> خصم أعلى</button>
         <button data-mode="orders-zero"><i class="fas fa-eraser"></i> مصفر الطلبات</button>
+        <button data-mode="items-diff"><i class="fas fa-code-compare"></i> فرق الأصناف</button>
       </div>
       <div id="matchContent"></div>
     </div>`;
@@ -113,6 +114,7 @@ if(view === 'items-match'){
     else if(currentMode === 'min-stock') renderMinStockMode();
     else if(currentMode === 'top-discount') renderTopDiscountMode();
     else if(currentMode === 'orders-zero') renderOrdersZeroMode();   // ← مصفر الطلبات
+    else if(currentMode === 'items-diff') renderItemsDiffMode(); 
   };
 
   /* ============ وضع 1: رفع جميع المخازن ============ */
@@ -1341,6 +1343,237 @@ const renderOrdersZeroMode = ()=>{
     }));
 
     Excel.download(out, `مصفر_الطلبات_${new Date().toISOString().slice(0,10)}.xlsx`, 'مصفر الطلبات');
+    showToast('📥 تم تصدير الملف','success');
+  };
+
+  render();
+};
+
+
+/* ============ وضع 7: فرق الأصناف ============ */
+const renderItemsDiffMode = ()=>{
+  content.innerHTML = `
+    <div class="card" style="background:#f8fafc">
+      <h3><i class="fas fa-code-compare"></i> فرق الأصناف</h3>
+      <p style="color:var(--muted);margin-bottom:15px">
+        <i class="fas fa-info-circle"></i>
+        ارفع ملف الفرع وملف الفرع الآخر (كلاهما إجباري).
+        <br>المطابقة تتم ذكياً عن طريق اسم الصنف. الأصناف غير الموجودة يُظهر مكانها "_____".
+      </p>
+
+      ${Dashboard.uploadZone('zoneBranchID','1) ملف الفرع — إجباري (الصنف، السعر)', null, 'fa-store')}
+      ${Dashboard.uploadZone('zoneOtherID','2) ملف الفرع الآخر — إجباري (الصنف، السعر)', null, 'fa-store-alt')}
+
+      <div class="action-row">
+        <button class="btn-primary" id="btnRunItemsDiff"><i class="fas fa-code-compare"></i> فرق الأصناف</button>
+        <button class="btn-ghost" id="btnClearItemsDiff"><i class="fas fa-trash-can"></i> حذف البيانات</button>
+        <button class="btn-primary" id="btnExportItemsDiff" style="width:auto" disabled><i class="fas fa-file-excel"></i> تحميل Excel</button>
+      </div>
+
+      <div class="toolbar">
+        <input type="text" id="searchItemsDiff" placeholder="🔍 بحث بالصنف...">
+        <select id="sortItemsDiff">
+          <option value="status"> الحالة (مطابق → غير مطابق)</option>
+          <option value="name"> اسم الصنف</option>
+          <option value="price-desc"> السعر (تنازلي)</option>
+          <option value="price-asc"> السعر (تصاعدي)</option>
+          <option value="all">بدون ترتيب</option>
+        </select>
+        <select id="filterItemsDiff">
+          <option value="all">كل الأصناف</option>
+          <option value="match">مطابق</option>
+          <option value="onlyBranch">غير مطابق للفرع الآخر (في الفرع فقط)</option>
+          <option value="onlyOther">غير مطابق للفرع (في الفرع الآخر فقط)</option>
+          <option value="diff">لها فرق</option>
+        </select>
+      </div>
+
+      <div id="itemsDiffResults"></div>
+    </div>`;
+
+  Dashboard.wireUploadZones(['zoneBranchID','zoneOtherID']);
+
+  let idData = [];
+  let idStats = null;
+  let idPage = 1;
+  const ID_PER_PAGE = 100;
+
+  const pick = (zoneId)=> document.getElementById(zoneId)?.querySelector('input[type=file]')?.files?.[0] || null;
+  const getFiles = ()=>({
+    branch: pick('zoneBranchID'),
+    other:  pick('zoneOtherID')
+  });
+
+  const render = ()=>{
+    const q = normalize(document.getElementById('searchItemsDiff').value);
+    const sort = document.getElementById('sortItemsDiff').value;
+    const flt = document.getElementById('filterItemsDiff').value;
+
+    let rows = idData.filter(r=>{
+      if(!q) return true;
+      return normalize(r.branchName).includes(q) ||
+             normalize(r.otherName).includes(q) ||
+             normalize(r.diff).includes(q) ||
+             normalize(r.status).includes(q);
+    });
+
+    if(flt === 'match') rows = rows.filter(r=>r.status === 'مطابق');
+    else if(flt === 'onlyBranch') rows = rows.filter(r=>r.status === 'غير مطابق للفرع الآخر');
+    else if(flt === 'onlyOther') rows = rows.filter(r=>r.status === 'غير مطابق للفرع');
+    else if(flt === 'diff') rows = rows.filter(r=>r.diff !== '');   // ✅ أي صف له فرق
+
+    if(sort === 'status'){
+      const order = { 'مطابق': 0, 'غير مطابق للفرع الآخر': 1, 'غير مطابق للفرع': 2 };
+      rows = [...rows].sort((a,b)=>(order[a.status] ?? 3) - (order[b.status] ?? 3));
+    }
+    else if(sort === 'name') rows = [...rows].sort((a,b)=>String(a.branchName || a.otherName).localeCompare(String(b.branchName || b.otherName), 'ar'));
+    else if(sort === 'price-desc') rows = [...rows].sort((a,b)=>toNum(b.branchPrice || b.otherPrice) - toNum(a.branchPrice || a.otherPrice));
+    else if(sort === 'price-asc') rows = [...rows].sort((a,b)=>toNum(a.branchPrice || a.otherPrice) - toNum(b.branchPrice || b.otherPrice));
+
+    const total      = idData.length;
+    const matchCnt   = idStats ? idStats.matched    : idData.filter(r=>r.status === 'مطابق').length;
+    const onlyBCnt   = idStats ? idStats.onlyBranch : idData.filter(r=>r.status === 'غير مطابق للفرع الآخر').length;
+    const onlyOCnt   = idStats ? idStats.onlyOther  : idData.filter(r=>r.status === 'غير مطابق للفرع').length;
+
+    if(!rows.length){
+      document.getElementById('itemsDiffResults').innerHTML = `
+        <div style="text-align:center;padding:40px;color:var(--muted)">
+          <i class="fas fa-inbox" style="font-size:50px;margin-bottom:15px"></i>
+          <p>${total ? 'لا توجد نتائج' : 'ارفع الملفين واضغط "فرق الأصناف"'}</p>
+        </div>`;
+      return;
+    }
+
+    const totalPages = Math.ceil(rows.length / ID_PER_PAGE);
+    if(idPage > totalPages) idPage = totalPages;
+    const startIdx = (idPage - 1) * ID_PER_PAGE;
+    const pageRows = rows.slice(startIdx, startIdx + ID_PER_PAGE);
+
+    let tableRows = '';
+    pageRows.forEach((r, i)=>{
+      const idx = startIdx + i + 1;
+
+      let statusCls = 'badge-match';
+      if(r.status === 'غير مطابق للفرع الآخر') statusCls = 'badge-miss';
+      else if(r.status === 'غير مطابق للفرع') statusCls = 'badge-miss';
+
+      // ✅ عمود الفرق: يُظهر اسم الصنف الموجود في الفرع الآخر فقط
+      const diffCell = r.diff
+        ? `<span class="badge-miss" style="font-size:11px"><i class="fas fa-circle-exclamation"></i> ${r.diff}</span>`
+        : '—';
+
+      tableRows += `<tr>
+        <td>${idx}</td>
+        <td>${r.branchName || '_____'}</td>
+        <td>${r.branchPrice === '_____' ? '_____' : (r.branchPrice ?? 0)}</td>
+        <td>${r.otherName || '_____'}</td>
+        <td>${r.otherPrice === '_____' ? '_____' : (r.otherPrice ?? 0)}</td>
+        <td>${diffCell}</td>
+        <td><span class="${statusCls}" style="font-size:11px">${r.status}</span></td>
+      </tr>`;
+    });
+
+    document.getElementById('itemsDiffResults').innerHTML = `
+      <div class="stats-grid" style="margin:15px 0">
+        <div class="stat-card"><i class="fas fa-list-ol"></i><div class="stat-num">${total}</div><div class="stat-label">إجمالي الأصناف</div></div>
+        <div class="stat-card"><i class="fas fa-circle-check" style="color:#27ae60"></i><div class="stat-num" style="color:#27ae60">${matchCnt}</div><div class="stat-label">مطابق</div></div>
+        <div class="stat-card"><i class="fas fa-triangle-exclamation" style="color:#e67e22"></i><div class="stat-num" style="color:#e67e22">${onlyBCnt}</div><div class="stat-label">في الفرع فقط</div></div>
+        <div class="stat-card"><i class="fas fa-circle-exclamation" style="color:#e74c3c"></i><div class="stat-num" style="color:#e74c3c">${onlyOCnt}</div><div class="stat-label">في الفرع الآخر فقط</div></div>
+      </div>
+      <div style="margin:10px 0;color:var(--muted);font-size:13px">
+        <i class="fas fa-info-circle"></i> يُعرض ${pageRows.length} من ${rows.length} صف
+      </div>
+      <div class="table-wrap" style="max-height:70vh;overflow:auto">
+        <table>
+          <thead><tr>
+            <th>#</th>
+            <th>صنف الفرع</th>
+            <th>سعر الفرع</th>
+            <th>الصنف الآخر</th>
+            <th>السعر الآخر</th>
+            <th>الفرق</th>
+            <th>النتيجة</th>
+          </tr></thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+      ${totalPages > 1 ? `
+        <div style="display:flex;justify-content:center;gap:8px;margin:15px 0;flex-wrap:wrap">
+          <button class="btn-ghost" onclick="window.__idGoto(1)" ${idPage===1?'disabled':''}>⏮</button>
+          <button class="btn-ghost" onclick="window.__idGoto(${Math.max(1,idPage-1)})" ${idPage===1?'disabled':''}>◀</button>
+          <span style="padding:8px 14px;background:#eaf4ff;border-radius:8px;font-weight:bold">صفحة ${idPage} من ${totalPages}</span>
+          <button class="btn-ghost" onclick="window.__idGoto(${Math.min(totalPages,idPage+1)})" ${idPage===totalPages?'disabled':''}>▶</button>
+          <button class="btn-ghost" onclick="window.__idGoto(${totalPages})" ${idPage===totalPages?'disabled':''}>⏭</button>
+        </div>` : ''}`;
+  };
+
+  window.__idGoto = (p)=>{ idPage = p; render(); };
+
+  document.getElementById('searchItemsDiff').oninput = ()=>{ idPage = 1; render(); };
+  document.getElementById('sortItemsDiff').onchange = ()=>{ idPage = 1; render(); };
+  document.getElementById('filterItemsDiff').onchange = ()=>{ idPage = 1; render(); };
+
+  document.getElementById('btnRunItemsDiff').onclick = async ()=>{
+    const btn = document.getElementById('btnRunItemsDiff');
+    const files = getFiles();
+    if(!files.branch){ showToast('❌ يجب رفع ملف الفرع (إجباري)','error'); return; }
+    if(!files.other){ showToast('❌ يجب رفع ملف الفرع الآخر (إجباري)','error'); return; }
+
+    setLoading(btn, true);
+    try{
+      const res = await Matching.runItemsDiff(files.branch, files.other);
+      idData = res.rows;
+      idStats = {
+        matched: res.matched,
+        onlyBranch: res.onlyBranch,
+        onlyOther: res.onlyOther
+      };
+      idPage = 1;
+      render();
+      document.getElementById('btnExportItemsDiff').disabled = false;
+      showToast(`✅ فرق الأصناف: ${res.total} صنف — مطابق: ${res.matched} | في الفرع فقط: ${res.onlyBranch} | في الآخر فقط: ${res.onlyOther}`,'success');
+    }catch(err){
+      console.error(err);
+      showToast(err.message || 'حدث خطأ','error');
+    }
+    setLoading(btn, false);
+  };
+
+  document.getElementById('btnClearItemsDiff').onclick = async ()=>{
+    if(await confirmModal('حذف','هل تريد حذف كل البيانات والملفات؟')){
+      idData = [];
+      idStats = null;
+      idPage = 1;
+      ['zoneBranchID','zoneOtherID'].forEach(z=>{
+        const inp = document.getElementById(z)?.querySelector('input[type=file]');
+        if(inp) inp.value = '';
+        const nameEl = document.getElementById(z)?.querySelector('.file-name');
+        if(nameEl) nameEl.innerHTML = '';
+        const infoEl = document.getElementById(z)?.querySelector('.file-info');
+        if(infoEl) infoEl.textContent = '';
+      });
+      document.getElementById('searchItemsDiff').value = '';
+      document.getElementById('sortItemsDiff').value = 'status';
+      document.getElementById('filterItemsDiff').value = 'all';
+      document.getElementById('btnExportItemsDiff').disabled = true;
+      document.getElementById('itemsDiffResults').innerHTML = '';
+      showToast('🗑️ تم حذف البيانات','success');
+    }
+  };
+
+  document.getElementById('btnExportItemsDiff').onclick = ()=>{
+    if(!idData.length){ showToast('لا توجد بيانات للتصدير','error'); return; }
+
+    const out = idData.map(r=>({
+      'صنف الفرع': r.branchName === '_____' ? '' : r.branchName,
+      'سعر الفرع': r.branchPrice === '_____' ? '' : r.branchPrice,
+      'الصنف الآخر': r.otherName === '_____' ? '' : r.otherName,
+      'السعر الآخر': r.otherPrice === '_____' ? '' : r.otherPrice,
+      'الفرق': r.diff || '',
+      'النتيجة': r.status
+    }));
+
+    Excel.download(out, `فرق_الأصناف_${new Date().toISOString().slice(0,10)}.xlsx`, 'فرق الأصناف');
     showToast('📥 تم تصدير الملف','success');
   };
 
